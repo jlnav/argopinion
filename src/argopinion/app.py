@@ -31,6 +31,5 @@ def create_app():
 
 def run(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, reload: bool = False):
     """Launch the dashboard. Called by `argopinion` / `argopinion start`."""
-    app = create_app()
-    # app.run(host=host, port=port, reload=reload)  # once create_app() is implemented
+    create_app()  # then app.run(host=host, port=port, reload=reload) once implemented
     raise NotImplementedError

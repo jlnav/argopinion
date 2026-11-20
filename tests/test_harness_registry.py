@@ -134,3 +134,13 @@ def test_detect(tiny, tmp_path):
     assert "parse error" in tiny.detect().error
     missing = _Tiny(tmp_path / "nope" / "x.json").detect()
     assert not missing.installed and not missing.config_exists
+
+
+def test_dump_preserves_inline_lists():
+    from argopinion.harnesses.base import JsonHarnessBase
+
+    raw = '{\n  "env": ["A"],\n  "caps": [\n    "text"\n  ]\n}\n'
+    out = JsonHarnessBase._dump({"env": ["A"], "caps": ["text"], "new": ["x"]}, raw)
+    assert '"env": ["A"]' in out
+    assert '"caps": [\n    "text"\n  ]' in out
+    assert '"new": [\n    "x"\n  ]' in out

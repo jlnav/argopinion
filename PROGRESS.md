@@ -1,58 +1,40 @@
-# PROGRESS — argopinion (ANL AI model utility)
+# PROGRESS — argopinion
 
-_Status snapshot: skeleton aligned to README spec. Functional wiring intentionally unimplemented (all entry points raise `NotImplementedError`). Last updated 2026-11-19._
+_Status: **CLI vertical slice implemented** (2026-11-20). Dashboard/proxy/recommend/doctor still stubs (CLI prints "not implemented yet", exit 2)._
 
-## What is done
+## Works now
+```bash
+pixi install -e dev
+pixi run -e dev argopinion connect all            # argo username / AskSage key (keyring) / ALCF token (alcf-tokens)
+pixi run -e dev argopinion status                 # ● ok / ◐ auth / ○ down per backend + ALCF cluster
+pixi run -e dev argopinion models list --sort newest [--free-only] [--backend alcf]
+pixi run -e dev argopinion models compare ID...
+pixi run -e dev argopinion models check-new       # forced refresh + added/removed/changed
+pixi run -e dev argopinion harnesses scan         # detect claude-code / opencode, opt in per harness
+pixi run -e dev argopinion harnesses check        # diffs, no writes
+pixi run -e dev argopinion harnesses sync [--dry-run] [--test] [--prune]
+pixi run -e dev argopinion harnesses swap --harness claude-code --backend alcf --cluster sophia --model <id> [--test]
+pixi run -e dev argopinion harnesses undo         # restore exact bytes from last sync's backups
+```
+Dev: `pixi run -e dev test` (147 tests, no network) · `pixi run -e dev lint`.
 
-The package skeleton now matches the README spec structurally — every documented
-command, tab, button, and config path exists as a declared entry point with a
-spec-accurate docstring. Nothing is functionally implemented yet.
+## Architecture (slice)
+- `providers/` — `argo.py` (OpenAI-compat, `Bearer <ANL username>`, uses `internal_id` as model id), `asksage.py` (openai+anthropic variants, dedupe), `alcf.py` (4 clusters, `/models` capabilities → `anthropic_ok` when `messages` protocol). Shared: `_http.py` (`ProviderError.kind`), `endpoints.py` (single source of truth for base URLs / env vars / opencode ids).
+- `services/discovery.py` — parallel fetch, 15-min cache, stale fallback, diff; `data/meta.py` + `data/model_meta.json` fill display names/prices/AA scores (optional AA refresh with `ANLAI_AA_API_KEY`).
+- `harnesses/` — `JsonHarnessBase` (preview ≡ write, atomic + `.bak.<ts>` backups, preserves inline-list formatting, byte-identical when unchanged); `claude_code.py` (`~/.claude/settings.json` only; `apiKeyHelper = argopinion secret get <backend>`; blocks non-Anthropic models unless `--force`); `opencode.py` (honors `providers`/`provider` key, adds new models, never touches unmanaged providers, prune opt-in).
+- `services/propagate.py` — plan/apply/undo; registry `harnesses.toml` records `last_backup` + `last_sync_batch`.
+- `ARGOPINION_HOME` env relocates all state (used by tests).
 
-- `pyproject.toml`: added `[project.scripts] argopinion= "argopinion.cli:cli"` and a `keyring` dep — `pip install -e .` now actually installs the `argopinion` command the README advertises.
-- `cli.py`: rewritten — bare `argopinion` launches the dashboard; added `status`, `doctor`, `connect argo|asksage|alcf|all [--cluster]`, `proxy start|stop|status`, `models list|compare|check-new`, `harnesses scan|check|sync [--dry-run|--test]|swap`, `recommend [--role/--task/--budget]` + `recommend chat`, mirroring the README 1:1.
-- `app.py` / `config.py`: default port 7777; harness registry at `~/.argopinion/harnesses.toml`; catalog cache (15-min TTL), Artificial Analysis daily cache, `~/.config/argopinion/litellm.yaml`; XDG layout documented.
-- `services/proxy.py` (new): LiteLLM sidecar on :4000 — the README's "Proxy: Off → On"
-  toggle (generated config from connected backends; auto-restart on swap).
-- `services/doctor.py` (new): `argopinion doctor` diagnostics (auth / proxy / harness configs / cache / keyring).
-- `services/discovery.py`, `propagate.py`, `recommend.py`: spec docstrings (diff toasts, backup+undo, wizard + chat + cost calculator). `discovery` defines a real `CatalogDiff` dataclass.
-- `providers/base.py`: `ModelInfo` gained `price_input/output_per_mtok`, `aa_score`, `is_free` — feeds the Newest/Strongest/Cheapest sort and the 🆕/👑/💰 badges.
-- `harnesses/`: `Harness` protocol gained `test_call()` ("Test After Sync"); `HARNESS_ADAPTERS` registry + `load_registry`/`save_registry`; `~/.argopinion/harnesses.toml` (Opt-in per harness, backup tracking); `opencode`/`pi` kept (README only names Claude Code, but the skeleton shipped them). Safety rails documented: atomic writes + `.bak.<timestamp>` backups + `Undo Last Sync`.
-- `ui/`: `layout.py` (shared chrome) + all 5 pages (overview, connect, models, harnesses, recommend) + components (`key_form`, `model_card`, `harness_card`) — docstringed to the spec: Overview CTA → Connect → Models → Harnesses; badges, side-by-side compare, "Add Best", switcher + sync center with undo, recommend wizard + Ask AI + cost calculator. All `@ui.page` wiring is TODO.
-- `README.md`: untouched (spec of record).
+## Caveats / known gaps
+- opencode JSONC is rewritten as strict JSON (trailing commas/comments dropped; backup first).
+- Claude Code swap to ALCF/AskSage relies on their Anthropic `/v1/messages` compat — untested live with Claude Code itself; use `--test` after swap.
+- `secret get alcf` returns a short-lived token from `alcf_tokens`; Claude Code re-invokes `apiKeyHelper`, so it refreshes.
+- Argo `/models` lacks release dates/context; `model_meta.json` seeds are mostly null — fill in prices/AA scores to make `--sort strongest/cheapest` meaningful.
+- AskSage untested live (no key configured during development).
+- `pi` adapter deferred (not registered).
 
-## Decisions taken from the README literally
-
-- CLI name: `argopinion`
-- Default dashboard port: `7777`
-- LiteLLM proxy port: `4000`
-- Harness registry: `~/.argopinion/harnesses.toml`
-- Same 5 tabs as the README (Overview, Connect, Models, Harnesses, Recommend)
-
-## Verification
-
-- `python3 -m compileall src` — clean.
-- CLI imports; `--help` renders for root, `recommend`, and `harnesses swap` with all spec'd options (`--cluster {sophia,minerva,tara,metis}` required when `--backend=alcf`).
-- No network calls are made anywhere; no secrets are read at import time.
-
-## Known gaps / caveats
-
-- **pixi environment is broken**: it reports the env moved from `…/anlargopinion/.pixi/envs/default` to `…/argopinion/.pixi/…`. Run `pixi install` to recreate before using `pixi run`. Verification used system `python3`.
-- Nothing works yet — by design. Every command/page raises `NotImplementedError`.
-- `README.md` still reads as a shippable product. When functionality lands, split it: user-facing README or `docs/spec.md` for the design with status annotations.
-- `litellm` is an optional dependency — not yet declared in `pyproject.toml`; the UI must degrade gracefully with install instructions.
-- Open questions from the spec still unanswered:
-  1. Should `Sync All` be opt-in per harness (current: registry opt-in) or truly all by default?
-  2. Which ALCF clusters/backends ship as first-class in the picker?
-  3. Should the proxy auto-start on login, or only on explicit Apply/toggle?
-  4. `claude-code` CLI name vs `claude-code` adapter id — confirm intended naming.
-- Argo auth mechanism is unknown (`providers/argo.py` docstring: "likely user-based auth, not API key") — needs confirmation before Connect can ship.
-- `test_call` semantics for "Test After Sync" are defined but no adapter implements one yet.
-
-## Next steps (suggested order)
-
-1. `pixi install`; add `litellm` as optional dep; add ruff/black config if desired.
-2. `config.load_settings()`/`save_settings()` + secrets (keyring path + `secrets.env` fallback).
-3. `discovery.refresh_all` — ALCF + AskSage fetch first (they're deterministic HTTP), Argo TBD after auth answer.
-4. `ui/pages/connect.py` + key_form — smallest end-to-end slice (connect → status dot).
-5. `harnesses/claude_code.py` detect/preview/sync/test_call — the "headline" feature.
-6. Remaining pages + proxy lifecycle; then write real README/dev docs to replace the aspirational one.
+## Next steps
+1. Live-verify AskSage + `harnesses swap … --test` for each backend.
+2. Populate `model_meta.json` (prices, AA scores, release dates).
+3. Dashboard (NiceGUI) on top of the same services; LiteLLM proxy for non-Anthropic models in Claude Code.
+4. `doctor`, `recommend`.

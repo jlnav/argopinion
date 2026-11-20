@@ -18,8 +18,8 @@ Design notes:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Protocol, Optional
 from datetime import datetime
+from typing import Protocol
 
 
 @dataclass
@@ -27,18 +27,18 @@ class ModelInfo:
     id: str                      # provider-native id, e.g. "gpt-oss-120b" or "meta-llama/Llama-3.1-8B-Instruct"
     display_name: str            # human label
     provider: str                # "alcf" | "alcf-sophia" | "alcf-minerva" | "alcf-tara" | "alcf-metis" | "asksage" | "asksage-openai" | "asksage-anthropic" | "argo"
-    cluster: Optional[str] = None  # ALCF: "sophia" | "minerva" | "tara" | "metis"
-    variant: Optional[str] = None  # AskSage: "openai" | "anthropic"; ALCF mirrors cluster
-    owned_by: Optional[str] = None
-    context_length: Optional[int] = None
+    cluster: str | None = None  # ALCF: "sophia" | "minerva" | "tara" | "metis"
+    variant: str | None = None  # AskSage: "openai" | "anthropic"; ALCF mirrors cluster
+    owned_by: str | None = None
+    context_length: int | None = None
     supports_tools: bool = False
     supports_vision: bool = False
     supports_streaming: bool = True
-    created: Optional[datetime] = None  # drives the "🆕 New (7d)" badge / Newest sort
+    created: datetime | None = None  # drives the "🆕 New (7d)" badge / Newest sort
     # --- Pricing / strength (Models tab) ----------------------------------
-    price_input_per_mtok: Optional[float] = None   # $ per 1M input tokens; None = unknown/free-tier
-    price_output_per_mtok: Optional[float] = None
-    aa_score: Optional[float] = None               # Artificial Analysis index (Strongest sort)
+    price_input_per_mtok: float | None = None   # $ per 1M input tokens; None = unknown/free-tier
+    price_output_per_mtok: float | None = None
+    aa_score: float | None = None               # Artificial Analysis index (Strongest sort)
     is_free: bool = False                          # drives 💰 Free badge / --free-only filter
     metadata: dict = field(default_factory=dict)   # raw capabilities + framework, base_url, api_protocols, reasoning, etc.
 
@@ -64,7 +64,7 @@ class ProviderStatus:
     provider: str
     reachable: bool
     authenticated: bool
-    error: Optional[str] = None
+    error: str | None = None
     models_count: int = 0
 
     def to_dict(self) -> dict:

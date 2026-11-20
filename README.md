@@ -1,5 +1,7 @@
 # argopinion
 
+> **Status:** CLI slice implemented (`connect`, `status`, `models`, `harnesses` for Claude Code + opencode). Dashboard, LiteLLM proxy, recommend, and doctor are WIP — see `PROGRESS.md`. The rest of this README is the design spec.
+
 An ANL AI/model guide and utility.
 
 Combines information, recommendations, and updates for ANL AI models from multiple backends — **Argo, AskSage, and ALCF** — into one unified interface.

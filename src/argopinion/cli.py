@@ -23,17 +23,80 @@ README is the spec. Every command below maps to a dashboard button/tab:
     argopinion recommend chat "..."                        → Recommend tab (Ask AI)
 
 All commands dispatch into services/* so the UI reuses the same code paths —
-no logic lives here. Every subcommand is currently a stub raising
-NotImplementedError.
+no logic lives here beyond formatting. Commands that are not built yet
+(dashboard, proxy, doctor, recommend) raise NotImplementedError, which the
+root group turns into a friendly "not implemented yet" message (exit code 2).
 """
 
 from __future__ import annotations
 
+import os
+from datetime import datetime
+from typing import Any, NoReturn
+
 import click
 
+from . import config, providers
+from . import harnesses as hreg
 from .config import DEFAULT_HOST, DEFAULT_PORT
+from .harnesses.base import Selection
+from .services import discovery, propagate
+from .utils import secrets
 
 SORT_CHOICES = ["newest", "strongest", "cheapest", "most-expensive"]
+BACKENDS = ["argo", "asksage", "alcf"]
+CLUSTERS = ["sophia", "minerva", "tara", "metis"]
+
+
+# ------------------------------------------------------------ plumbing -----
+
+def _not_implemented(ctx: click.Context) -> None:
+    click.echo(f"`{ctx.command_path}` is not implemented yet", err=True)
+    raise click.exceptions.Exit(2)
+
+
+class FriendlyCommand(click.Command):
+    """Turns NotImplementedError into a friendly message + exit code 2."""
+
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except NotImplementedError:
+            _not_implemented(ctx)
+
+
+class FriendlyGroup(click.Group):
+    """Root/sub group class: children inherit FriendlyCommand / FriendlyGroup."""
+
+    command_class = FriendlyCommand
+    group_class = type  # subgroups use FriendlyGroup too
+
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except NotImplementedError:
+            _not_implemented(ctx)
+
+
+def _fail(msg: str, code: int = 1) -> NoReturn:
+    click.echo(f"✗ {msg}", err=True)
+    raise click.exceptions.Exit(code)
+
+
+def _table(headers: list[str], rows: list[list[str]]) -> str:
+    widths = [len(h) for h in headers]
+    for row in rows:
+        widths = [max(w, len(c)) for w, c in zip(widths, row, strict=True)]
+    lines = ["  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)).rstrip()
+             for r in [headers, ["-" * w for w in widths], *rows]]
+    return "\n".join(lines)
+
+
+def _short(text: str | None, n: int = 70) -> str:
+    if not text:
+        return ""
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def _launch(host: str, port: int, reload: bool) -> None:
@@ -42,7 +105,7 @@ def _launch(host: str, port: int, reload: bool) -> None:
     run(host=host, port=port, reload=reload)
 
 
-@click.group(invoke_without_command=True)
+@click.group(cls=FriendlyGroup, invoke_without_command=True)
 @click.option("--host", default=DEFAULT_HOST, help="Bind host for the dashboard.")
 @click.option("--port", default=DEFAULT_PORT, type=int, help="Dashboard port (README: 7777).")
 @click.option("--reload", is_flag=True, help="NiceGUI auto-reload (dev).")
@@ -62,10 +125,27 @@ def start(host: str, port: int, reload: bool):
     _launch(host, port, reload)
 
 
+def _status_badge(st: Any) -> str:
+    if st.reachable and st.authenticated:
+        return "● ok  "
+    if st.reachable:
+        return "◐ auth"
+    return "○ down"
+
+
 @cli.command()
 def status():
     """Health-check every backend + harness; one line each (reachable? authenticated? models?)."""
-    raise NotImplementedError  # → services.discovery.status_all()
+    statuses = discovery.status_all()
+    if not statuses:
+        click.echo("No providers enabled. Run `argopinion connect all`.")
+        return
+    width = max(len(s.provider) for s in statuses)
+    for st in statuses:
+        line = f"{_status_badge(st)}  {st.provider.ljust(width)}  {st.models_count:>4} models"
+        if st.error:
+            line += f"  {_short(st.error)}"
+        click.echo(line.rstrip())
 
 
 @cli.command()
@@ -82,36 +162,167 @@ def connect():
 
 
 def _cluster_option(f):
-    return click.option("--cluster", default=None, type=click.Choice(["sophia", "minerva", "tara", "metis"]),
+    return click.option("--cluster", default=None, type=click.Choice(CLUSTERS),
                         help="ALCF cluster (default: all known clusters).")(f)
 
 
+def _enable_provider(settings: config.Settings, name: str) -> None:
+    if name not in settings.enabled_providers:
+        settings.enabled_providers.append(name)
+
+
+def _do_connect_argo(username: str | None) -> bool:
+    if not username:
+        username = click.prompt("ANL username", default=os.environ.get("USER") or None)
+    username = (username or "").strip()
+    if not username:
+        click.echo("✗ argo: username is required", err=True)
+        return False
+    prov = providers.ArgoProvider(username=username)
+    ok: bool | None
+    try:
+        ok = prov.validate_key()
+    except providers.ProviderError as e:
+        ok = None if e.kind == "unreachable" else False
+    if ok is False:
+        # validate_key folds "unreachable" into False; distinguish via status().
+        st = prov.status()
+        if not st.reachable:
+            ok = None
+    if ok is False:
+        click.echo(f"✗ argo: username {username!r} was rejected by the Argo gateway", err=True)
+        return False
+    if ok is None:
+        click.echo("⚠ argo: gateway unreachable — are you on VPN/on-site? Saving username anyway.", err=True)
+    settings = config.load_settings()
+    settings.argo_username = username
+    _enable_provider(settings, "argo")
+    config.save_settings(settings)
+    click.echo(f"✓ argo: connected as {username}" if ok else f"✓ argo: saved username {username}")
+    return True
+
+
+def _do_connect_asksage(key: str | None) -> bool:
+    if not key:
+        key = click.prompt("AskSage API key", hide_input=True)
+    key = (key or "").strip()
+    if not key:
+        click.echo("✗ asksage: API key is required", err=True)
+        return False
+    try:
+        ok = providers.AskSageProvider(api_key=key).validate_key(key)
+    except providers.ProviderError as e:
+        click.echo(f"✗ asksage: could not validate key ({_short(str(e))}); key not saved", err=True)
+        return False
+    if not ok:
+        click.echo("✗ asksage: API key rejected", err=True)
+        return False
+    secrets.set_key("asksage", key)
+    settings = config.load_settings()
+    _enable_provider(settings, "asksage")
+    config.save_settings(settings)
+    click.echo("✓ asksage: key validated and stored in the keychain")
+    return True
+
+
+def _do_connect_alcf(cluster: str | None) -> bool:
+    token = secrets.resolve_token("alcf")
+    if not token:
+        click.echo(
+            "✗ alcf: no ALCF inference token found.\n"
+            "  Install the helper:  pip install alcf-tokens\n"
+            "  Then authenticate:   alcf-tokens authenticate",
+            err=True,
+        )
+        return False
+    clusters = [cluster] if cluster else list(config.DEFAULT_ALCF_CLUSTERS)
+    try:
+        ok = providers.AlcfProvider(api_key=token, clusters=clusters).validate_key(token)
+    except providers.ProviderError as e:
+        ok = None
+        click.echo(f"⚠ alcf: could not reach ALCF ({_short(str(e))}); saving clusters anyway.", err=True)
+    if ok is False:
+        click.echo("✗ alcf: token rejected (try `alcf-tokens authenticate` again)", err=True)
+        return False
+    # The token itself is never stored — alcf_tokens manages refresh.
+    settings = config.load_settings()
+    settings.alcf_clusters = clusters
+    _enable_provider(settings, "alcf")
+    config.save_settings(settings)
+    click.echo(f"✓ alcf: connected ({', '.join(clusters)})")
+    return True
+
+
 @connect.command("argo")
-def connect_argo():
-    """Argo gateway (ANL). Auth mechanism TBD — see providers/argo.py."""
-    raise NotImplementedError
+@click.option("--username", default=None, help="ANL username (default: prompt, suggesting $USER).")
+def connect_argo(username: str | None):
+    """Argo gateway (ANL). Auth = `Bearer <ANL username>` (not secret; stored in config.toml)."""
+    if not _do_connect_argo(username):
+        raise click.exceptions.Exit(1)
 
 
 @connect.command("asksage")
-def connect_asksage():
+@click.option("--key", default=None, help="AskSage API key (default: hidden prompt).")
+def connect_asksage(key: str | None):
     """AskSage (free, limited tokens) — single key shared by OpenAI + Anthropic protocols."""
-    raise NotImplementedError
+    if not _do_connect_asksage(key):
+        raise click.exceptions.Exit(1)
 
 
 @connect.command("alcf")
 @_cluster_option
 def connect_alcf(cluster: str | None):
     """ALCF inference (free, weaker models, unlimited tokens). Token via alcf-tokens."""
-    raise NotImplementedError
+    if not _do_connect_alcf(cluster):
+        raise click.exceptions.Exit(1)
 
 
 @connect.command("all")
 @_cluster_option
 def connect_all(cluster: str | None):
     """README 'Connect All' — walk through Argo → AskSage → ALCF, then refresh the catalog."""
-    raise NotImplementedError
+    results: dict[str, bool] = {}
+    steps = (
+        ("argo", lambda: _do_connect_argo(None)),
+        ("asksage", lambda: _do_connect_asksage(None)),
+        ("alcf", lambda: _do_connect_alcf(cluster)),
+    )
+    for name, step in steps:
+        try:
+            results[name] = step()
+        except click.Abort:
+            raise
+        except Exception as e:  # noqa: BLE001 - keep going with the other providers
+            click.echo(f"✗ {name}: {_short(str(e)) or e.__class__.__name__}", err=True)
+            results[name] = False
+    click.echo("")
+    click.echo("Summary: " + "  ".join(f"{'✓' if ok else '✗'} {n}" for n, ok in results.items()))
+    if any(results.values()):
+        try:
+            catalog, _ = discovery.refresh_all(force=True)
+            click.echo(f"Catalog refreshed: {len(catalog.all_models())} models.")
+        except Exception as e:  # noqa: BLE001
+            click.echo(f"⚠ catalog refresh failed: {_short(str(e))}", err=True)
+    if not all(results.values()):
+        raise click.exceptions.Exit(1)
 
 
+# ------------------------------------------------------------------ secret --
+
+@cli.group(hidden=True)
+def secret():
+    """Internal helpers (used by Claude Code's apiKeyHelper)."""
+
+
+@secret.command("get")
+@click.argument("provider", type=click.Choice(BACKENDS))
+def secret_get(provider: str):
+    """Print the credential for PROVIDER on stdout (nothing else)."""
+    token = secrets.resolve_token(provider)  # type: ignore[arg-type]
+    if not token:
+        click.echo(f"no credential for {provider}; run `argopinion connect {provider}`", err=True)
+        raise click.exceptions.Exit(1)
+    click.echo(token)
 # ------------------------------------------------------------------ proxy ---
 
 @cli.group()
@@ -139,6 +350,93 @@ def proxy_status():
 
 # ------------------------------------------------------------------ models --
 
+def _catalog(refresh: bool = False):
+    catalog = discovery.get_cached_catalog()
+    if refresh or not catalog.all_models():
+        catalog, _ = discovery.refresh_all(force=refresh)
+    return catalog
+
+
+def _backend_label(m: Any) -> str:
+    prov = m.provider or ""
+    base = prov.split("-", 1)[0] if prov else ""
+    if base == "alcf":
+        cluster = m.cluster or (prov.split("-", 1)[1] if "-" in prov else None)
+        return f"alcf/{cluster}" if cluster else "alcf"
+    return prov
+
+
+def _backend_of(m: Any) -> str:
+    return (m.provider or "").split("-", 1)[0]
+
+
+def _fmt_ctx(n: int | None) -> str:
+    if not n:
+        return "-"
+    if n >= 1_000_000 and n % 1_000_000 == 0:
+        return f"{n // 1_000_000}M"
+    if n >= 1000:
+        return f"{round(n / 1000)}k" if n % 1000 else f"{n // 1000}k"
+    return str(n)
+
+
+def _fmt_price(m: Any) -> str:
+    pi, po = m.price_input_per_mtok, m.price_output_per_mtok
+    if pi is None and po is None:
+        return "free" if m.is_free else "-"
+
+    def f(v: float | None) -> str:
+        return "?" if v is None else f"${v:g}"
+
+    return f"{f(pi)}/{f(po)}"
+
+
+def _fmt_date(d: datetime | None) -> str:
+    return d.date().isoformat() if d else "-"
+
+
+def _flags(m: Any) -> str:
+    return ("T" if m.supports_tools else "-") + ("V" if m.supports_vision else "-")
+
+
+def _row(m: Any) -> list[str]:
+    return [
+        m.id,
+        _backend_label(m),
+        _fmt_ctx(m.context_length),
+        _flags(m),
+        _fmt_price(m),
+        "-" if m.aa_score is None else f"{m.aa_score:g}",
+        _fmt_date(m.created),
+        "✓" if m.metadata.get("anthropic_ok") else "",
+    ]
+
+
+_HEADERS = ["Model", "Backend", "Ctx", "T/V", "$in/$out", "AA", "Released", "Anth"]
+
+
+def _sort_models(items: list[Any], sort: str) -> list[Any]:
+    def ts(m: Any) -> float | None:
+        return m.created.timestamp() if m.created else None
+
+    def price(m: Any) -> float | None:
+        if m.price_input_per_mtok is not None:
+            return m.price_input_per_mtok
+        return 0.0 if m.is_free else None
+
+    key_fn, desc = {
+        "newest": (ts, True),
+        "strongest": (lambda m: m.aa_score, True),
+        "cheapest": (price, False),
+        "most-expensive": (price, True),
+    }[sort]
+    present = [m for m in items if key_fn(m) is not None]
+    missing = [m for m in items if key_fn(m) is None]
+    present.sort(key=lambda m: (-key_fn(m) if desc else key_fn(m), m.id))
+    missing.sort(key=lambda m: m.id)
+    return present + missing
+
+
 @cli.group()
 def models():
     """Models tab — browse/compare the aggregated catalog."""
@@ -148,60 +446,245 @@ def models():
 @click.option("--sort", type=click.Choice(SORT_CHOICES), default="strongest",
               help="README catalog sorts: newest | strongest | cheapest | most-expensive.")
 @click.option("--free-only", is_flag=True, help="Restrict to free-tier models (AskSage/ALCF).")
-def models_list(sort: str, free_only: bool):
+@click.option("--backend", type=click.Choice(BACKENDS), default=None, help="Only this backend.")
+@click.option("--refresh", is_flag=True, help="Force a live refresh before listing.")
+def models_list(sort: str, free_only: bool, backend: str | None, refresh: bool):
     """Print the aggregated catalog (cached 15 min; use `models check-new` to refresh)."""
-    raise NotImplementedError
+    catalog = _catalog(refresh)
+    items = catalog.all_models()
+    if free_only:
+        items = [m for m in items if m.is_free]
+    if backend:
+        items = [m for m in items if _backend_of(m) == backend]
+    if not items:
+        click.echo("No models found. Run `argopinion connect all` or `argopinion models list --refresh`.")
+        return
+    click.echo(_table(_HEADERS, [_row(m) for m in _sort_models(items, sort)]))
 
 
 @models.command("compare")
 @click.argument("model_ids", nargs=-1, required=True)
 def models_compare(model_ids: tuple[str, ...]):
     """Side-by-side: price / 1M tok, context, strength scores, ALCF cluster notes."""
-    raise NotImplementedError
+    catalog = _catalog()
+    found: list[Any] = []
+    for mid in model_ids:
+        matches = [m for m in catalog.all_models() if m.id == mid]
+        if not matches:
+            click.echo(f"⚠ model {mid!r} not found in catalog", err=True)
+        found.extend(matches)
+    if not found:
+        raise click.exceptions.Exit(1)
+    fields = [
+        ("Backend", _backend_label),
+        ("Name", lambda m: m.display_name or m.id),
+        ("Context", lambda m: _fmt_ctx(m.context_length)),
+        ("Tools", lambda m: "yes" if m.supports_tools else "no"),
+        ("Vision", lambda m: "yes" if m.supports_vision else "no"),
+        ("$in / 1M", lambda m: "-" if m.price_input_per_mtok is None else f"${m.price_input_per_mtok:g}"),
+        ("$out / 1M", lambda m: "-" if m.price_output_per_mtok is None else f"${m.price_output_per_mtok:g}"),
+        ("Free", lambda m: "yes" if m.is_free else "no"),
+        ("AA score", lambda m: "-" if m.aa_score is None else f"{m.aa_score:g}"),
+        ("Released", lambda m: _fmt_date(m.created)),
+        ("Anthropic", lambda m: "yes" if m.metadata.get("anthropic_ok") else "no"),
+    ]
+    headers = ["", *[m.id for m in found]]
+    rows = [[label, *[fn(m) for m in found]] for label, fn in fields]
+    click.echo(_table(headers, rows))
 
 
 @models.command("check-new")
 def models_check_new():
     """Curl every connected backend; print what's New/Changed/Removed since last cache."""
-    raise NotImplementedError  # → services.discovery.refresh_all() + diff
+    catalog, diff = discovery.refresh_all(force=True)
+    click.echo(f"{len(diff.added)} new, {len(diff.changed)} changed, {len(diff.removed)} removed "
+               f"({len(catalog.all_models())} models total)")
+    for label, ids in (("+", diff.added), ("~", diff.changed), ("-", diff.removed)):
+        for mid in ids:
+            click.echo(f"  {label} {mid}")
+    stale = [name for name, pc in catalog.providers.items() if pc.stale]
+    for name in stale:
+        pc = catalog.providers[name]
+        err = pc.status.error if pc.status else None
+        click.echo(f"⚠ {name}: refresh failed, showing last-known models"
+                   + (f" ({_short(err)})" if err else ""), err=True)
 
 
 # -------------------------------------------------------------- harnesses ---
 
 @cli.group()
 def harnesses():
-    """Harnesses tab — detect, preview, sync Claude Code / opencode / pi configs."""
+    """Harnesses tab — detect, preview, sync Claude Code / opencode configs."""
 
 
 @harnesses.command("scan")
-def harnesses_scan():
+@click.option("--yes", "-y", is_flag=True, help="Enable every newly detected harness without prompting.")
+def harnesses_scan(yes: bool):
     """Detect installed harnesses via known config paths; add them to the registry (~/.argopinion/harnesses.toml)."""
-    raise NotImplementedError
+    registry = hreg.load_registry()
+    rows: list[list[str]] = []
+    for st in hreg.detect_all():
+        entry = hreg.registry_entry(registry, st.name)
+        if entry is None and st.installed:
+            enable = yes or click.confirm(f"Enable {st.name} for sync?", default=True)
+            entry = hreg.upsert_entry(registry, st.name, enabled=enable, config_paths=st.config_paths)
+        elif entry is not None:
+            hreg.upsert_entry(registry, st.name, config_paths=st.config_paths)
+        if st.error:
+            state = "error"
+        elif not st.installed:
+            state = "not installed"
+        else:
+            state = "installed" + (" (config)" if st.config_exists else " (no config)")
+        enabled = "yes" if entry and entry.get("enabled") else "no"
+        path = str(st.config_paths[0]) if st.config_paths else ""
+        rows.append([st.name, state, enabled, path, _short(st.error, 50)])
+    hreg.save_registry(registry)
+    click.echo(_table(["Harness", "Status", "Enabled", "Config", "Error"], rows))
+
+
+def _print_plan(plan: propagate.PropagationPlan) -> None:
+    for item in plan.items:
+        if item.error:
+            click.echo(f"✗ {item.name}: {item.error}", err=True)
+            continue
+        if item.skipped:
+            click.echo(f"- {item.name}: {item.skipped}")
+            continue
+        if item.diff:
+            click.echo(item.diff.rstrip("\n"))
+        else:
+            click.echo(f"✓ {item.name}: up to date")
+        for mid in item.removed:
+            click.echo(f"  ⚠ {item.name}: {mid} no longer offered by its backend (--prune removes it)")
+        for w in item.warnings:
+            click.echo(f"  ⚠ {w}")
+
+
+def _print_tests(names: list[str]) -> None:
+    for name in names:
+        try:
+            res = hreg.get_adapter(name).test_call()
+        except Exception as e:  # noqa: BLE001
+            click.echo(f"✗ {name}: test failed: {_short(str(e))}")
+            continue
+        lat = f" {res.latency_ms:.0f}ms" if res.latency_ms is not None else ""
+        click.echo(f"{'✓' if res.ok else '✗'} {name}{lat}  {_short(res.detail)}")
+
+
+def _print_results(results: list[Any]) -> list[str]:
+    synced: list[str] = []
+    for res in results:
+        if res.error:
+            click.echo(f"✗ {res.harness}: {res.error}", err=True)
+        elif res.updated:
+            synced.append(res.harness)
+            where = f" → {res.written_path}" if res.written_path else ""
+            backup = f" (backup: {res.backup_path})" if res.backup_path else " (new file)"
+            click.echo(f"✓ {res.harness}: written{where}{backup}")
+    return synced
 
 
 @harnesses.command("check")
 def harnesses_check():
     """Preview: diff current config vs. latest models — no writes. (README: 'Check for Updates')"""
-    raise NotImplementedError
+    names = propagate.enabled_harnesses()
+    if not names:
+        click.echo("No enabled harnesses. Run `argopinion harnesses scan`.")
+        return
+    plan = propagate.build_plan(names, catalog=_catalog(), dry_run=True)
+    for item in plan.items:
+        cur = None
+        if item.adapter is not None:
+            try:
+                cur = item.adapter.current()
+            except Exception:  # noqa: BLE001
+                cur = None
+        if cur:
+            where = f"{cur.backend}/{cur.cluster}" if cur.cluster else cur.backend
+            click.echo(f"{item.name}: current = {where} · {cur.model or '?'}")
+        else:
+            click.echo(f"{item.name}: current = (not managed by a known backend)")
+    _print_plan(plan)
 
 
 @harnesses.command("sync")
 @click.option("--dry-run", is_flag=True, help="Print unified diff without writing.")
 @click.option("--test", "run_test", is_flag=True, help="After syncing, test-call each updated harness.")
-def harnesses_sync(dry_run: bool, run_test: bool):
+@click.option("--prune", is_flag=True, help="Remove models no longer offered by their backend (opencode).")
+@click.option("--yes", "-y", is_flag=True, help="Do not ask for confirmation.")
+def harnesses_sync(dry_run: bool, run_test: bool, prune: bool, yes: bool):
     """Sync all opted-in harnesses to latest models. Atomic writes + .bak backups. --test per README."""
-    raise NotImplementedError
+    names = propagate.enabled_harnesses()
+    if not names:
+        click.echo("No enabled harnesses. Run `argopinion harnesses scan`.")
+        return
+    plan = propagate.build_plan(names, catalog=_catalog(), prune=prune, dry_run=dry_run)
+    _print_plan(plan)
+    if not plan.has_changes:
+        click.echo("Everything up to date.")
+        return
+    if dry_run:
+        click.echo("(dry run — nothing written)")
+        return
+    if not yes and not click.confirm("Apply these changes?", default=True):
+        click.echo("Aborted; nothing written.")
+        return
+    synced = _print_results(propagate.apply(plan))
+    if run_test:
+        _print_tests(synced)
 
 
 @harnesses.command("swap")
-@click.option("--harness", required=True, type=click.Choice(["claude-code", "opencode", "pi"]))
-@click.option("--backend", required=True, type=click.Choice(["argo", "asksage", "alcf"]))
+@click.option("--harness", required=True, type=click.Choice(hreg.adapter_names()))
+@click.option("--backend", required=True, type=click.Choice(BACKENDS))
 @click.option("--model", "model_id", required=True, help="Model id, e.g. gpt-oss-120b")
-@click.option("--cluster", default=None, type=click.Choice(["sophia", "minerva", "tara", "metis"]),
+@click.option("--cluster", default=None, type=click.Choice(CLUSTERS),
               help="ALCF cluster (required when --backend=alcf).")
-def harnesses_swap(harness: str, backend: str, model_id: str, cluster: str | None):
-    """Active Harness Switcher — point one harness at backend+model (auto-restarts proxy if needed)."""
-    raise NotImplementedError
+@click.option("--force", is_flag=True, help="Skip catalog/compatibility checks.")
+@click.option("--test", "run_test", is_flag=True, help="Test-call the harness after switching.")
+@click.option("--yes", "-y", is_flag=True, help="Do not ask for confirmation.")
+def harnesses_swap(harness: str, backend: str, model_id: str, cluster: str | None,
+                   force: bool, run_test: bool, yes: bool):
+    """Active Harness Switcher — point one harness at backend+model."""
+    if backend == "alcf" and not cluster:
+        raise click.UsageError("--cluster is required when --backend=alcf")
+    if backend != "alcf":
+        cluster = None
+    sel = Selection(backend=backend, model=model_id, cluster=cluster)
+    plan = propagate.build_plan([harness], sel, catalog=_catalog(), force=force)
+    item = plan.items[0]
+    if item.error:
+        _fail(f"{harness}: {item.error}")
+    _print_plan(plan)
+    if not item.diff:
+        click.echo(f"{harness} already points at {model_id}.")
+    elif not yes and not click.confirm("Apply this change?", default=True):
+        click.echo("Aborted; nothing written.")
+        return
+    else:
+        _print_results(propagate.apply(plan))
+    registry = hreg.load_registry()
+    if hreg.registry_entry(registry, harness) is None:
+        hreg.upsert_entry(registry, harness, enabled=True, config_paths=item.adapter.config_paths)
+        hreg.save_registry(registry)
+    if run_test:
+        _print_tests([harness])
+
+
+@harnesses.command("undo")
+@click.option("--yes", "-y", is_flag=True, help="Do not ask for confirmation.")
+def harnesses_undo(yes: bool):
+    """Undo Last Sync — restore the previous config of every harness touched by the last sync/swap."""
+    batch = hreg.load_registry().get(propagate.BATCH_KEY) or []
+    if not batch:
+        click.echo("Nothing to undo.")
+        return
+    if not yes and not click.confirm(f"Restore previous config for {', '.join(batch)}?", default=True):
+        click.echo("Aborted.")
+        return
+    for name, path, message in propagate.undo_last_sync():
+        click.echo(f"{'✓' if path else '✗'} {name}: {message}")
 
 
 # --------------------------------------------------------------- recommend --

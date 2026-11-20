@@ -105,13 +105,22 @@ class ArgoProvider:
         items = payload.get("data") if isinstance(payload, dict) else payload
         if not isinstance(items, list):
             return self._static_models()
+        # Argo's `created` is the response timestamp (identical for every model) — ignore it then.
+        createds = {i.get("created") for i in items if isinstance(i, dict)}
+        trust_created = len(createds) > 1
         models: list[ModelInfo] = []
         for item in items:
             if isinstance(item, str):
                 models.append(self._model(item))
-            elif isinstance(item, dict) and item.get("id"):
-                models.append(self._model(str(item["id"]), owned_by=item.get("owned_by"),
-                                          created=item.get("created")))
+            elif isinstance(item, dict) and (item.get("internal_id") or item.get("id")):
+                # Live Argo: `id` is a display label ("GPT-4o"); `internal_id` ("gpt4o") is what
+                # requests and harness configs use.
+                mid = str(item.get("internal_id") or item["id"])
+                m = self._model(mid, owned_by=item.get("owned_by"),
+                                created=item.get("created") if trust_created else None)
+                if item.get("internal_id") and item.get("id") and m.display_name == mid:
+                    m.display_name = str(item["id"])
+                models.append(m)
         return models or self._static_models()
 
     def validate_key(self, key: str | None = None) -> bool:

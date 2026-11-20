@@ -29,12 +29,15 @@ persisted to ~/.argopinion/harnesses.toml (config.HARNESS_REGISTRY) so
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from ..utils.fs import atomic_write, load_jsonc, unified_diff
+
+_INLINE_LIST_RE = re.compile(r'("(?:[^"\\]|\\.)*")\s*:\s*(\[[^\[\]{}\n]*\])')
 
 if TYPE_CHECKING:
     from ..data.catalog import Catalog
@@ -126,8 +129,32 @@ class JsonHarnessBase:
         return path.read_text(encoding="utf-8") if path.exists() else ""
 
     @staticmethod
-    def _dump(data: Any) -> str:
-        return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    def _dump(data: Any, raw: str = "") -> str:
+        """Pretty JSON (indent=2). Lists written inline in `raw` (same key + values) stay inline,
+        so rewriting a user's file only changes what actually changed."""
+        inline: set[tuple[str, str]] = set()
+        for m in _INLINE_LIST_RE.finditer(raw):
+            try:
+                inline.add((json.loads(m.group(1)), json.dumps(json.loads(m.group(2)))))
+            except ValueError:
+                continue
+
+        def enc(o: Any, level: int, key: str | None = None) -> str:
+            pad, inner = "  " * level, "  " * (level + 1)
+            if isinstance(o, dict):
+                if not o:
+                    return "{}"
+                items = [f"{inner}{json.dumps(k, ensure_ascii=False)}: {enc(v, level + 1, k)}" for k, v in o.items()]
+                return "{\n" + ",\n".join(items) + f"\n{pad}}}"
+            if isinstance(o, list):
+                if not o:
+                    return "[]"
+                if key is not None and (key, json.dumps(o)) in inline:
+                    return "[" + ", ".join(json.dumps(v, ensure_ascii=False) for v in o) + "]"
+                return "[\n" + ",\n".join(f"{inner}{enc(v, level + 1)}" for v in o) + f"\n{pad}]"
+            return json.dumps(o, ensure_ascii=False)
+
+        return enc(data, 0) + "\n"
 
     def _new_text(self, sel: Selection | None, catalog: Catalog) -> str:
         rendered = self.render(sel, catalog)
@@ -138,7 +165,7 @@ class JsonHarnessBase:
                     return raw  # semantically unchanged: keep user's formatting byte-for-byte
             except ValueError:
                 pass
-        return self._dump(rendered)
+        return self._dump(rendered, raw)
 
     # -- contract ---------------------------------------------------------
     def detect(self) -> HarnessStatus:

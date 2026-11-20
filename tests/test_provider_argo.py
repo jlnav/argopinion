@@ -117,3 +117,21 @@ def test_status_ok_and_errors():
     responses.replace(responses.GET, MODELS_URL, body=requests.ConnectionError("down"))
     st = ArgoProvider(username="u").status()
     assert not st.reachable and not st.authenticated
+
+
+@responses.activate
+def test_live_shape_internal_id_and_uniform_created():
+    from argopinion.providers.argo import ArgoProvider
+
+    responses.get(
+        "https://apps.inside.anl.gov/argoapi/v1/models",
+        json={"data": [
+            {"id": "GPT-4o", "created": 1795132868, "owned_by": "openai", "internal_id": "gpt4o"},
+            {"id": "Claude Opus 5.5", "created": 1795132868, "internal_id": "claudeopus55"},
+        ]},
+    )
+    models = {m.id: m for m in ArgoProvider(username="u").list_models()}
+    assert set(models) == {"gpt4o", "claudeopus55"}
+    assert models["gpt4o"].display_name == "GPT-4o"
+    assert models["gpt4o"].created is None
+    assert models["claudeopus55"].metadata["anthropic_ok"] is True
