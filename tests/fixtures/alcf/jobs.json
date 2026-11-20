@@ -1,0 +1,1 @@
+{"running": [{"Models": "openai/gpt-oss-120b", "Framework": "vllm", "Cluster": "sophia"}], "queued": [], "stopped": [], "others": [], "cluster_status": {}}

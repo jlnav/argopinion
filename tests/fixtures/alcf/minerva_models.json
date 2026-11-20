@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "id": "zai-org/GLM-4.6",
+      "capabilities": {
+        "schema_version": 1,
+        "api_protocols": ["chat_completions", "responses", "messages"],
+        "context_window_tokens": 200000,
+        "input_modalities": ["text"],
+        "streaming": true,
+        "reasoning": {"supported": true, "effort_levels": ["none", "high"], "default_effort": "high", "separate_output": true},
+        "tool_calling": {"supported": true}
+      }
+    }
+  ]
+}

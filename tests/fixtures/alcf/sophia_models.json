@@ -1,0 +1,29 @@
+[
+  {
+    "id": "openai/gpt-oss-120b",
+    "max_model_len": 131072,
+    "max_num_seqs": 64,
+    "tool_call_parser": "openai",
+    "enable_auto_tool_choice": true,
+    "capabilities": {
+      "schema_version": 1,
+      "api_protocols": ["chat_completions", "responses"],
+      "context_window_tokens": 131072,
+      "input_modalities": ["text"],
+      "streaming": true,
+      "reasoning": {"supported": true, "effort_levels": ["low", "medium", "high"], "default_effort": "medium", "separate_output": true},
+      "tool_calling": {"supported": true}
+    }
+  },
+  {
+    "id": "Qwen/Qwen2.5-VL-72B-Instruct",
+    "max_model_len": 32768,
+    "capabilities": {
+      "schema_version": 1,
+      "api_protocols": ["chat_completions"],
+      "context_window_tokens": 32768,
+      "input_modalities": ["text", "image"],
+      "streaming": true
+    }
+  }
+]

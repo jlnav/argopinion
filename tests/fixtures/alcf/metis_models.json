@@ -1,0 +1,3 @@
+[
+  {"id": "Meta-Llama-3.3-70B-Instruct", "capabilities": {"api_protocols": ["chat_completions"], "context_window_tokens": 16384}}
+]

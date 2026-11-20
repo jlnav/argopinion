@@ -1,0 +1,1 @@
+{"clusters": {"sophia": {"base_url": "/resource_server/sophia", "frameworks": {"vllm": {"models": ["openai/gpt-oss-120b"], "endpoints": ["/v1/chat/completions"]}}}}}

@@ -1,0 +1,9 @@
+# pixi environments
+.pixi/*
+!.pixi/config.toml
+__pycache__/
+*.pyc
+*.pid
+.venv/
+.pytest_cache/
+.ruff_cache/

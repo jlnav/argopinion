@@ -1,0 +1,203 @@
+{
+  "_schema": 1,
+  "models": {
+    "gpt6luna": {
+      "display_name": "GPT-6-luna",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ]
+    },
+    "gpt61terra": {
+      "display_name": "GPT-6.1-terra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ]
+    },
+    "gpt61sol": {
+      "display_name": "GPT-6.1-sol",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ]
+    },
+    "claudehaiku55": {
+      "display_name": "Claude Haiku 5.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ]
+    },
+    "claudesonnet55": {
+      "display_name": "Claude Sonnet 5.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ]
+    },
+    "claudeopus55": {
+      "display_name": "Claude Opus 5.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ]
+    },
+    "gemini38flash": {
+      "display_name": "Gemini 3.8 Flash",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ]
+    },
+    "gemini4argon": {
+      "display_name": "Gemini 4 Argon",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ]
+    },
+    "openai/gpt-oss-120b": {
+      "display_name": "GPT-OSS 120B",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ]
+    },
+    "gpt-oss-120b": {
+      "display_name": "GPT-OSS 120B",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ]
+    },
+    "google/gemma-4-E4B-it": {
+      "display_name": "Gemma 4 E4B IT",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ]
+    },
+    "Mistral-Large-3-675B-Instruct-2512": {
+      "display_name": "Mistral Large 3 675B Instruct (2512)",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ]
+    },
+    "gemma-4-31B-it": {
+      "display_name": "Gemma 4 31B IT",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ]
+    },
+    "beam-1.0-bf16": {
+      "display_name": "Beam 1.0 (bf16)",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ]
+    },
+    "muse-spark-bf16": {
+      "display_name": "Muse Spark (bf16)",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ]
+    },
+    "inkling-bf16": {
+      "display_name": "Inkling (bf16)",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ]
+    },
+    "gpt_6_luna": {
+      "display_name": "GPT-6-luna",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ]
+    },
+    "claude-sonnet-5": {
+      "display_name": "Claude Sonnet 5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ]
+    }
+  }
+}

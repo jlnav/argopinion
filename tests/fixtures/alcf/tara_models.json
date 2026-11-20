@@ -1,0 +1,15 @@
+{
+  "models": [
+    {
+      "id": "moonshotai/Kimi-K2-Thinking",
+      "capabilities": {
+        "schema_version": 1,
+        "api_protocols": ["chat_completions", "messages"],
+        "context_window_tokens": 262144,
+        "input_modalities": ["text", "image"],
+        "tool_calling": {"supported": false}
+      }
+    },
+    {"no_id": true}
+  ]
+}

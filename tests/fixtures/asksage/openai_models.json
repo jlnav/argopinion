@@ -1,0 +1,5 @@
+{"object": "list", "data": [
+  {"id": "gpt-4o", "object": "model", "owned_by": "openai", "created": 1715367049},
+  {"id": "claude-sonnet-4", "object": "model", "owned_by": "anthropic", "created": 1747000000},
+  {"id": "gemini-2.5-pro", "object": "model", "owned_by": "google"}
+]}

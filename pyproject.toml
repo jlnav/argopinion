@@ -1,0 +1,50 @@
+[project]
+authors = [{name = "jlnav", email = "jnavarro@anl.gov"}]
+dependencies = ["nicegui>=4.0.0,<5",
+                "requests>=2.34.2,<3",
+                "click>=8.5.1,<9",
+                "alcf-tokens>=0.4.0,<0.5",
+                "alcf-ai>=0.21.0,<0.22",
+                "keyring>=25.0",
+                "tomli-w>=1.0",
+]
+name = "argopinion"
+requires-python = ">= 3.11"
+version = "0.0.1.dev"
+readme = "README.md"
+
+[project.scripts]
+argopinion = "argopinion.cli:cli"
+
+[build-system]
+build-backend = "hatchling.build"
+requires = ["hatchling"]
+
+[tool.pixi.workspace]
+channels = ['conda-forge']
+platforms = ['osx-arm64']
+
+[tool.pixi.pypi-dependencies]
+argopinion = { path = ".", editable = true }
+
+[tool.pixi.tasks]
+test = "pytest -q"
+lint = "ruff check src tests"
+
+[tool.pixi.environments]
+default = []
+dev = ["dev"]
+
+[tool.pixi.feature.dev.dependencies]
+pip = ">=26.2.2,<27"
+black = ">=26.1.0,<27"
+pytest = "*"
+ruff = "*"
+responses = "*"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
