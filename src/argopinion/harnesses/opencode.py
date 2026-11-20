@@ -1,39 +1,235 @@
-"""opencode adapter — ~/.config/opencode/opencode.json (OpenAI-compatible providers).
+"""opencode adapter — ~/.config/opencode/opencode.json.
 
-opencode speaks the OpenAI chat-completions protocol natively, so backends
-can be wired directly to an OpenAI-compatible base_url — including ALCF
-(cluster inference URLs) and AskSage (…/server/openai/v1) — without the
-LiteLLM proxy. Anthropic-protocol routes (AskSage …/anthropic/v1) still need
-the proxy or the OpenAI slice of the same key.
+The file is JSONC (the real one may contain comments / trailing commas); it is read
+with ``load_jsonc`` and rewritten as plain JSON only when something actually changes.
 
-README spec: same contract as ClaudeCodeHarness — detect / preview / sync
-(atomic + backup, deep-merge, preserves unrelated keys) / test_call.
+Provider blocks are keyed by ``Endpoint.opencode_id`` (``argo``, ``alcf-inference-<cluster>``,
+``asksage-openai``, ``asksage-anthropic``). Any other provider (openrouter, telnyx, …)
+is never touched. The top-level provider map is ``providers`` in some real files and
+``provider`` in the upstream docs: whichever exists is used (default ``provider``).
 
-TODO: verify opencode.json schema (provider name keys, npm package names,
-accepted env-var indirection) against installed version.
+- ``render(None)`` (sync): add catalog models missing from managed provider blocks that
+  are already present; existing entries are left untouched; models no longer in the
+  catalog are recorded in ``last_removed`` and only deleted when ``prune=True``.
+- ``render(sel)`` (swap): ensure the provider block + model entry exist, then set the
+  top-level ``model = "<provider-id>/<model>"``. Secrets are never inlined (``{env:VAR}``);
+  Argo's "token" is the ANL username, as in the user's existing config.
 """
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
-from .base import HarnessStatus, SyncResult, TestResult
+from typing import TYPE_CHECKING, Any
+
+from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
+from .base import IncompatibleSelection, JsonHarnessBase, Selection, TestResult
+
+if TYPE_CHECKING:
+    from ..data.catalog import Catalog
+    from ..providers.base import ModelInfo
 
 
-class OpenCodeHarness:
+def _protocols(m: ModelInfo) -> list[str]:
+    md = m.metadata or {}
+    protos = md.get("protocols") or md.get("api_protocols")
+    if isinstance(protos, (list, tuple)):
+        return [str(p) for p in protos]
+    if m.variant in ("openai", "anthropic"):
+        return [m.variant]
+    for suffix in ("openai", "anthropic"):
+        if m.provider == f"asksage-{suffix}":
+            return [suffix]
+    return ["openai"]
+
+
+def _backend_of(m: ModelInfo) -> str:
+    return m.provider.split("-", 1)[0]
+
+
+def _belongs(m: ModelInfo, ep: Endpoint) -> bool:
+    if _backend_of(m) != ep.backend:
+        return False
+    if ep.backend == "alcf":
+        return _belongs_cluster(m, ep.cluster)
+    if ep.backend == "asksage":
+        return ep.protocol in _protocols(m)
+    return True
+
+
+def _model_entry(m: ModelInfo | None, model_id: str) -> dict:
+    vision = bool(m and m.supports_vision)
+    return {
+        "name": (m.display_name if m else None) or model_id,
+        "capabilities": {"input": ["text", "image"] if vision else ["text"], "output": ["text"]},
+    }
+
+
+def _provider_label(ep: Endpoint) -> str:
+    if ep.backend == "argo":
+        return "Argo"
+    if ep.backend == "alcf":
+        return f"ALCF {(ep.cluster or '').capitalize()}".strip()
+    return f"AskSage ({'Anthropic' if ep.protocol == 'anthropic' else 'OpenAI'})"
+
+
+def _argo_username() -> str | None:
+    try:
+        from ..config import load_settings
+
+        name = load_settings().argo_username
+        if name:
+            return name
+    except Exception:  # noqa: BLE001, S110 - fall back to token resolution
+        pass
+    from ..utils.secrets import resolve_token
+
+    return resolve_token("argo")
+
+
+class OpenCodeHarness(JsonHarnessBase):
     name = "opencode"
-    config_paths = [Path.home() / ".config" / "opencode" / "opencode.json"]
+    binary = "opencode"
 
-    def detect(self) -> HarnessStatus:
-        raise NotImplementedError
+    def __init__(self, prune: bool = False, force: bool = False) -> None:
+        self.prune = prune
+        self.force = force
+        self.last_removed: list[str] = []
 
-    def preview(self) -> str:
-        raise NotImplementedError
+    @property
+    def config_path(self) -> Path:
+        return Path.home() / ".config" / "opencode" / "opencode.json"
 
-    def sync(self, dry_run: bool = False) -> SyncResult:
-        raise NotImplementedError
+    # -- helpers ----------------------------------------------------------
+    @staticmethod
+    def _providers_key(data: dict) -> str:
+        if "providers" in data:
+            return "providers"
+        return "provider"
+
+    @staticmethod
+    def _new_provider_block(ep: Endpoint) -> dict:
+        block: dict[str, Any] = {"package": ep.opencode_package, "name": _provider_label(ep)}
+        if ep.backend == "argo":
+            username = _argo_username()
+            if not username:
+                raise IncompatibleSelection(
+                    "Argo username unknown; run `argopinion connect argo` first."
+                )
+            block["settings"] = {"baseURL": ep.opencode_base}
+            block["headers"] = {"Authorization": f"Bearer {username}"}
+        else:
+            if ep.backend == "alcf" and ep.env_var:
+                block["env"] = [ep.env_var]
+            settings: dict[str, Any] = {"baseURL": ep.opencode_base}
+            if ep.env_var:
+                settings["apiKey"] = f"{{env:{ep.env_var}}}"
+            block["settings"] = settings
+        block["models"] = {}
+        return block
+
+    # -- contract ---------------------------------------------------------
+    def current(self) -> Selection | None:
+        try:
+            data = self._read()
+        except Exception:  # noqa: BLE001
+            return None
+        model = data.get("model")
+        if not isinstance(model, str) or "/" not in model:
+            return None
+        pid, mid = model.split("/", 1)
+        ep = endpoint_by_opencode_id(pid)
+        if ep is None:
+            return None
+        return Selection(backend=ep.backend, model=mid, cluster=ep.cluster)
+
+    def render(self, sel: Selection | None, catalog: Catalog) -> dict:
+        data = copy.deepcopy(self._read())
+        key = self._providers_key(data)
+        providers = data.get(key)
+        if not isinstance(providers, dict):
+            providers = {}
+        models = catalog.all_models()
+        self.last_removed = []
+
+        if sel is None:
+            if key not in data:
+                return data
+            for ep in ENDPOINTS.values():
+                block = providers.get(ep.opencode_id)
+                if not isinstance(block, dict):
+                    continue
+                cat = {m.id: m for m in models if _belongs(m, ep)}
+                if not cat:
+                    continue  # provider offline / unauthenticated: don't treat all as removed
+                existing = block.get("models")
+                if not isinstance(existing, dict):
+                    existing = {}
+                for mid, m in cat.items():
+                    if mid not in existing:
+                        existing[mid] = _model_entry(m, mid)
+                for mid in [k for k in existing if k not in cat]:
+                    self.last_removed.append(f"{ep.opencode_id}/{mid}")
+                    if self.prune:
+                        del existing[mid]
+                block["models"] = existing
+            data[key] = providers
+            return data
+
+        # swap
+        backend_models = [m for m in models if _backend_of(m) == sel.backend
+                          and (sel.backend != "alcf" or _belongs_cluster(m, sel.cluster))]
+        info = next((m for m in backend_models if m.id == sel.model), None)
+        if info is None and not self.force:
+            raise IncompatibleSelection(
+                f"Model {sel.model!r} not in catalog for {sel.backend}"
+                f"{'/' + sel.cluster if sel.cluster else ''}; use --force to override."
+            )
+        protocol = "openai"
+        if sel.backend == "asksage" and info is not None and "openai" not in _protocols(info):
+            protocol = "anthropic"
+        try:
+            ep = endpoint_for(sel.backend, sel.cluster, protocol=protocol)
+        except ValueError as e:
+            raise IncompatibleSelection(str(e)) from e
+        block = providers.get(ep.opencode_id)
+        if not isinstance(block, dict):
+            block = self._new_provider_block(ep)
+            providers[ep.opencode_id] = block
+        if not isinstance(block.get("models"), dict):
+            block["models"] = {}
+        if sel.model not in block["models"]:
+            block["models"][sel.model] = _model_entry(info, sel.model)
+        data[key] = providers
+        data["model"] = f"{ep.opencode_id}/{sel.model}"
+        return data
+
+    def removed_models(self, catalog: Catalog) -> list[str]:
+        self.render(None, catalog)
+        return list(self.last_removed)
 
     def test_call(self) -> TestResult:
-        raise NotImplementedError
+        from ..services.probe import probe_anthropic, probe_openai
+        from ..utils.secrets import resolve_token
 
-    def models_config_entry(self) -> dict:
-        raise NotImplementedError
+        sel = self.current()
+        if sel is None:
+            return TestResult(self.name, False, detail="no argopinion-managed model configured")
+        data = self._read()
+        pid = str(data.get("model", "")).split("/", 1)[0]
+        ep = endpoint_by_opencode_id(pid)
+        if ep is None:
+            return TestResult(self.name, False, detail=f"unknown provider {pid!r}")
+        token = resolve_token(ep.backend)  # type: ignore[arg-type]
+        if ep.protocol == "anthropic":
+            base = ep.opencode_base.rstrip("/")
+            base = base.removesuffix("/v1")
+            return probe_anthropic(base, token, sel.model, auth_style=ep.auth_style,
+                                   harness=self.name, backend=ep.backend)
+        return probe_openai(ep.opencode_base, token, sel.model, auth_style=ep.auth_style,
+                            harness=self.name, backend=ep.backend)
+
+
+def _belongs_cluster(m: ModelInfo, cluster: str | None) -> bool:
+    c = m.cluster or (m.provider.split("-", 1)[1] if "-" in m.provider else None)
+    return c == cluster

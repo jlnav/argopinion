@@ -1,0 +1,155 @@
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from argopinion.data.catalog import Catalog, ProviderCatalog
+from argopinion.harnesses.base import IncompatibleSelection, Selection
+from argopinion.harnesses.opencode import OpenCodeHarness
+from argopinion.providers.base import ModelInfo
+from argopinion.utils.fs import load_jsonc
+
+FIXTURE = Path(__file__).parent / "fixtures" / "opencode" / "opencode.jsonc"
+
+
+def _catalog(asksage: bool = False) -> Catalog:
+    argo = [
+        ModelInfo("gpt6luna", "GPT-6-luna", "argo", supports_vision=True),
+        ModelInfo("gpt-new", "GPT New", "argo", supports_vision=True),
+    ]
+    alcf = [
+        ModelInfo("meta-llama/Llama-3.3-70B-Instruct", "Llama", "alcf", cluster="sophia"),
+        ModelInfo("Qwen/Qwen3-32B", "Qwen3 32B", "alcf", cluster="sophia"),
+        ModelInfo("tara-model", "Tara Model", "alcf", cluster="tara"),
+    ]
+    providers = {"argo": ProviderCatalog(models=argo), "alcf": ProviderCatalog(models=alcf)}
+    if asksage:
+        providers["asksage"] = ProviderCatalog(models=[
+            ModelInfo("claude-x", "Claude X", "asksage", metadata={"protocols": ["anthropic"]}),
+            ModelInfo("gpt-x", "GPT X", "asksage", metadata={"protocols": ["anthropic", "openai"]}),
+        ])
+    return Catalog(providers=providers)
+
+
+@pytest.fixture
+def cfg(isolated_home):
+    path = isolated_home / ".config" / "opencode" / "opencode.json"
+    path.parent.mkdir(parents=True)
+    shutil.copy(FIXTURE, path)
+    return path
+
+
+def test_config_path_under_tmp_home(isolated_home):
+    assert OpenCodeHarness().config_path == isolated_home / ".config" / "opencode" / "opencode.json"
+
+
+def test_sync_adds_preserves_and_reports(cfg):
+    original = load_jsonc(cfg)
+    h = OpenCodeHarness()
+    res = h.sync(None, _catalog())
+    assert res.updated and res.backup_path and res.backup_path.exists()
+    out = json.loads(cfg.read_text())
+    assert "provider" not in out and "providers" in out
+    prov = out["providers"]
+    argo = prov["argo"]["models"]
+    assert argo["gpt6luna"] == original["providers"]["argo"]["models"]["gpt6luna"]
+    assert argo["gpt-new"] == {"name": "GPT New", "capabilities": {"input": ["text", "image"], "output": ["text"]}}
+    assert "gpt-old" in argo  # reported, not deleted
+    sophia = prov["alcf-inference-sophia"]["models"]
+    assert sophia["meta-llama/Llama-3.3-70B-Instruct"] == {"name": "Llama 3.3 70B", "limit": {"context": 128000}}
+    assert sophia["Qwen/Qwen3-32B"]["capabilities"]["input"] == ["text"]
+    # asksage has zero catalog models -> skipped entirely
+    assert prov["asksage-anthropic"] == original["providers"]["asksage-anthropic"]
+    assert prov["openrouter"] == original["providers"]["openrouter"]
+    assert h.last_removed == ["argo/gpt-old"]
+    assert h.removed_models(_catalog()) == ["argo/gpt-old"]
+    assert "alcf-inference-tara" not in prov
+    # already synced -> no-op
+    assert OpenCodeHarness().sync(None, _catalog()).updated is False
+
+
+def test_sync_prune_deletes(cfg):
+    h = OpenCodeHarness(prune=True)
+    h.sync(None, _catalog(asksage=True))
+    out = json.loads(cfg.read_text())["providers"]
+    assert "gpt-old" not in out["argo"]["models"]
+    assert "claude-old" not in out["asksage-anthropic"]["models"]
+    assert set(out["asksage-anthropic"]["models"]) == {"claude-x", "gpt-x"}
+    assert set(out["asksage-openai"]["models"]) == {"gpt-x"}
+    assert sorted(h.last_removed) == ["argo/gpt-old", "asksage-anthropic/claude-old"]
+
+
+def test_preview_equals_written_diff(cfg):
+    h = OpenCodeHarness()
+    preview = h.preview(None, _catalog())
+    assert preview
+    assert h.sync(None, _catalog()).diff == preview
+
+
+def test_swap_creates_missing_alcf_provider(cfg):
+    h = OpenCodeHarness()
+    h.sync(Selection("alcf", "tara-model", "tara"), _catalog())
+    out = json.loads(cfg.read_text())
+    block = out["providers"]["alcf-inference-tara"]
+    assert block["package"] == "@ai-sdk/openai-compatible"
+    assert block["name"] == "ALCF Tara"
+    assert block["env"] == ["ALCF_INFERENCE_API_KEY"]
+    assert block["settings"]["apiKey"] == "{env:ALCF_INFERENCE_API_KEY}"
+    assert block["settings"]["baseURL"].endswith("/tara/api/v1")
+    assert "tara-model" in block["models"]
+    assert out["model"] == "alcf-inference-tara/tara-model"
+    assert "provider" not in out
+    assert h.current() == Selection("alcf", "tara-model", "tara")
+
+
+def test_swap_asksage_picks_protocol(cfg):
+    h = OpenCodeHarness()
+    assert h.render(Selection("asksage", "claude-x"), _catalog(True))["model"] == "asksage-anthropic/claude-x"
+    assert h.render(Selection("asksage", "gpt-x"), _catalog(True))["model"] == "asksage-openai/gpt-x"
+
+
+def test_swap_unknown_model_blocked_unless_force(cfg):
+    with pytest.raises(IncompatibleSelection):
+        OpenCodeHarness().render(Selection("argo", "nope"), _catalog())
+    out = OpenCodeHarness(force=True).render(Selection("argo", "nope"), _catalog())
+    assert out["model"] == "argo/nope"
+
+
+def test_new_file_defaults_provider_key_and_argo_needs_username(isolated_home, monkeypatch):
+    h = OpenCodeHarness()
+    with pytest.raises(IncompatibleSelection, match="connect argo"):
+        h.render(Selection("argo", "gpt-new"), _catalog())
+    monkeypatch.setenv("ANLAI_ARGO_USER", "jdoe")
+    res = h.sync(Selection("argo", "gpt-new"), _catalog())
+    assert res.updated and res.backup_path is None
+    out = json.loads(h.config_path.read_text())
+    assert "providers" not in out
+    block = out["provider"]["argo"]
+    assert block["headers"] == {"Authorization": "Bearer jdoe"}
+    assert block["settings"] == {"baseURL": "https://apps.inside.anl.gov/argoapi/v1"}
+    assert out["model"] == "argo/gpt-new"
+
+
+def test_current_splits_on_first_slash(cfg):
+    data = load_jsonc(cfg)
+    data["model"] = "alcf-inference-sophia/meta-llama/Llama-3.3-70B-Instruct"
+    cfg.write_text(json.dumps(data))
+    assert OpenCodeHarness().current() == Selection("alcf", "meta-llama/Llama-3.3-70B-Instruct", "sophia")
+
+
+def test_test_call_routes_probe(cfg, monkeypatch):
+    calls = []
+    from argopinion.services import probe
+
+    monkeypatch.setattr(probe, "probe_openai", lambda base, tok, model, **kw: calls.append(("o", base, model)) or "r")
+    monkeypatch.setattr(probe, "probe_anthropic", lambda base, tok, model, **kw: calls.append(("a", base, model)) or "r")
+    monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda b: "tok")
+    h = OpenCodeHarness()
+    h.test_call()
+    data = load_jsonc(cfg)
+    data["model"] = "asksage-anthropic/claude-old"
+    cfg.write_text(json.dumps(data))
+    h.test_call()
+    assert calls[0] == ("o", "https://apps.inside.anl.gov/argoapi/v1", "gpt6luna")
+    assert calls[1] == ("a", "https://api.asksage.anl.gov/server/anthropic", "claude-old")

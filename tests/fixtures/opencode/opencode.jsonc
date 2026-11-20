@@ -1,0 +1,47 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // redacted copy of a real user's opencode config
+  "model": "argo/gpt6luna",
+  "theme": "system",
+  "providers": {
+    "argo": {
+      "package": "@ai-sdk/openai-compatible",
+      "name": "Argo",
+      "settings": {"baseURL": "https://apps.inside.anl.gov/argoapi/v1"},
+      "headers": {"Authorization": "Bearer jdoe"},
+      "models": {
+        "gpt6luna": {"name": "GPT-6-luna (custom label)", "capabilities": {"input": ["text", "image"], "output": ["text"]}},
+        "gpt-old": {"name": "Retired", "capabilities": {"input": ["text"], "output": ["text"]}}
+      }
+    },
+    "alcf-inference-sophia": {
+      "package": "@ai-sdk/openai-compatible",
+      "name": "ALCF Sophia",
+      "env": ["ALCF_INFERENCE_API_KEY"],
+      "settings": {
+        "baseURL": "https://inference-api.alcf.anl.gov/resource_server/sophia/vllm/v1",
+        "apiKey": "{env:ALCF_INFERENCE_API_KEY}"
+      },
+      "models": {
+        "meta-llama/Llama-3.3-70B-Instruct": {"name": "Llama 3.3 70B", "limit": {"context": 128000}}
+      }
+    },
+    "asksage-openai": {
+      "package": "@ai-sdk/openai",
+      "name": "AskSage (OpenAI)",
+      "settings": {"baseURL": "https://api.asksage.anl.gov/server/openai/v1", "apiKey": "{env:ASKSAGE_API_KEY}"},
+      "models": {}
+    },
+    "asksage-anthropic": {
+      "package": "@ai-sdk/anthropic",
+      "name": "AskSage (Anthropic)",
+      "settings": {"baseURL": "https://api.asksage.anl.gov/server/anthropic/v1", "apiKey": "{env:ASKSAGE_API_KEY}"},
+      "models": {"claude-old": {"name": "Claude Old"}}
+    },
+    "openrouter": {
+      "package": "@openrouter/ai-sdk-provider",
+      "settings": {"baseURL": "https://openrouter.ai/api/v1", "apiKey": "{env:OPENROUTER_API_KEY}"},
+      "models": {"x/y": {"name": "XY // not a comment"}},
+    },
+  },
+}

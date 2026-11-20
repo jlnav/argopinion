@@ -1,42 +1,71 @@
 """Model discovery service — fan-out to all providers, normalize, cache, diff.
 
-README spec (Connect tab + Models tab + Sync Center):
-1. Load cached catalog (config.CATALOG_CACHE) and paint the UI instantly.
-2. Fan out to every connected provider in parallel (ThreadPool); partial
-   failures must not block others — failed providers keep last-known-good
-   catalog entries flagged refreshed_at stale.
-3. Persist merged catalog with timestamp; TTL 15 min (config.CATALOG_TTL_SECONDS)
-   — `argopinion models check-new` forces a refresh regardless.
-4. Compute diff vs previous snapshot (added / removed / changed) → powers the
-   "N new models available" toast and Harnesses → Check for Updates preview.
-5. Artificial Analysis (pricing + benchmark scores) is merged in from a
-   daily-cached JSON (config.ARTIFICIAL_ANALYSIS_CACHE) so the Models tab can
-   sort by strongest/cheapest offline.
-
-UI entry points: Models page refresh button, `argopinion models check-new`,
-post-Connect auto-refresh.
-
-TODO:
-- ThreadPool fan-out; per-provider timeout (5s); never let one provider raise into another
-- normalize + dedupe (AskSage serves the same models on both protocols — dedupe by id, keep both variants in metadata)
-- diff() → CatalogDiff { added, removed, changed } for toasts/previews
-- refresh_all(force=False) sync + refresh_all_async() for NiceGUI background tasks
-- honor CATALOG_TTL_SECONDS unless force=True
+1. ``get_cached_catalog()`` loads the cached catalog without network access.
+2. ``refresh_all(force=False)`` honours ``CATALOG_TTL_SECONDS``; otherwise fans
+   out ``list_models()`` to every enabled provider in parallel with a
+   per-provider timeout. A failed provider keeps its last-known-good models,
+   flagged ``stale=True``. Models are then enriched via ``merge_meta`` (after a
+   best-effort Artificial Analysis refresh), persisted, and diffed against the
+   previous snapshot.
+3. ``status_all()`` returns one ``ProviderStatus`` per enabled provider (plus
+   per-cluster entries for ALCF), probed in parallel.
 """
 
 from __future__ import annotations
 
-from ..data.catalog import Catalog, CatalogDiff, diff_catalogs as _diff_catalogs
+import contextlib
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
+from datetime import UTC, datetime
+from typing import Any
+
+from .. import config
+from ..data.catalog import Catalog, CatalogDiff, ProviderCatalog, load_catalog, save_catalog
+from ..data.catalog import diff_catalogs as _diff_catalogs
+from ..data.meta import merge_meta, refresh_artificial_analysis
+from ..providers.base import ModelInfo, ProviderStatus
+
+PROVIDER_TIMEOUT_SECONDS = 30.0
 
 
-def refresh_all(*, force: bool = False) -> Catalog:
-    """Fetch from all connected providers, merge, persist, return new Catalog. TODO."""
-    raise NotImplementedError
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _aware(dt: datetime | None) -> datetime | None:
+    """Treat naive (legacy cache) datetimes as UTC."""
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def _err(exc: BaseException) -> str:
+    return f"{exc.__class__.__name__}: {exc}"
+
+
+def build_providers(settings: config.Settings | None = None) -> dict[str, Any]:
+    """Instantiate enabled providers keyed by name (monkeypatch target in tests)."""
+    from ..providers import AlcfProvider, ArgoProvider, AskSageProvider
+
+    settings = settings or config.load_settings()
+    providers: dict[str, Any] = {}
+    for name in settings.enabled_providers:
+        if name == "argo":
+            providers[name] = ArgoProvider(username=settings.argo_username)
+        elif name == "asksage":
+            providers[name] = AskSageProvider()
+        elif name == "alcf":
+            providers[name] = AlcfProvider(clusters=list(settings.alcf_clusters))
+    return providers
 
 
 def get_cached_catalog() -> Catalog:
-    """Load CATALOG_CACHE without hitting the network (instant first paint). TODO."""
-    raise NotImplementedError
+    """Load the catalog cache without hitting the network (empty if missing/corrupt)."""
+    try:
+        catalog = load_catalog()
+    except Exception:  # noqa: BLE001 - a corrupt cache must not break first paint
+        catalog = None
+    return catalog if catalog is not None else Catalog()
 
 
 def diff_catalogs(old: Catalog | None, new: Catalog) -> CatalogDiff:
@@ -44,6 +73,118 @@ def diff_catalogs(old: Catalog | None, new: Catalog) -> CatalogDiff:
     return _diff_catalogs(old, new)
 
 
-def status_all():
-    """One ProviderStatus per provider — powers `argopinion status` and header dots. TODO."""
-    raise NotImplementedError
+def _is_fresh(catalog: Catalog) -> bool:
+    refreshed = _aware(catalog.refreshed_at)
+    if refreshed is None or not catalog.providers:
+        return False
+    age = (_now() - refreshed).total_seconds()
+    return 0 <= age < config.CATALOG_TTL_SECONDS
+
+
+def refresh_all(*, force: bool = False) -> tuple[Catalog, CatalogDiff]:
+    """Refresh all enabled providers; return ``(catalog, diff_vs_previous)``."""
+    old = get_cached_catalog()
+    if not force and _is_fresh(old):
+        return old, CatalogDiff()
+
+    providers = build_providers()
+    now = _now()
+    new = Catalog(refreshed_at=now)
+    pool = ThreadPoolExecutor(max_workers=max(1, len(providers)))
+    try:
+        futures = {name: pool.submit(p.list_models) for name, p in providers.items()}
+        for name, future in futures.items():
+            try:
+                models = list(future.result(timeout=PROVIDER_TIMEOUT_SECONDS))
+            except FutureTimeoutError:
+                new.providers[name] = _stale(old, name, f"timeout after {PROVIDER_TIMEOUT_SECONDS:g}s")
+            except Exception as exc:  # noqa: BLE001 - one provider must not break others
+                new.providers[name] = _stale(old, name, _err(exc))
+            else:
+                new.providers[name] = ProviderCatalog(
+                    status=ProviderStatus(
+                        provider=name, reachable=True, authenticated=True, models_count=len(models)
+                    ),
+                    models=models,
+                    refreshed_at=now,
+                    stale=False,
+                )
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    with contextlib.suppress(Exception):  # documented never to raise; be defensive
+        refresh_artificial_analysis()
+    merge_meta(new.all_models())
+
+    save_catalog(new)
+    return new, diff_catalogs(old, new)
+
+
+def _stale(old: Catalog, name: str, error: str) -> ProviderCatalog:
+    prev = old.providers.get(name)
+    models = list(prev.models) if prev is not None else []
+    return ProviderCatalog(
+        status=ProviderStatus(
+            provider=name, reachable=False, authenticated=False, error=error, models_count=len(models)
+        ),
+        models=models,
+        refreshed_at=_aware(prev.refreshed_at) if prev is not None else None,
+        stale=True,
+    )
+
+
+def _safe_status(name: str, provider: Any) -> list[ProviderStatus]:
+    try:
+        statuses = [provider.status()]
+    except Exception as exc:  # noqa: BLE001
+        statuses = [ProviderStatus(provider=name, reachable=False, authenticated=False, error=_err(exc))]
+    if name == "alcf" and hasattr(provider, "status_by_cluster"):
+        try:
+            per_cluster = provider.status_by_cluster()
+        except Exception as exc:  # noqa: BLE001
+            per_cluster = {}
+            statuses[0].error = statuses[0].error or _err(exc)
+        for cluster, st in per_cluster.items():
+            st.provider = f"alcf-{cluster}"
+            statuses.append(st)
+    return statuses
+
+
+def status_all() -> list[ProviderStatus]:
+    """One ProviderStatus per provider (ALCF aggregate followed by per-cluster), in parallel."""
+    providers = build_providers()
+    if not providers:
+        return []
+    out: list[ProviderStatus] = []
+    pool = ThreadPoolExecutor(max_workers=len(providers))
+    try:
+        futures = {name: pool.submit(_safe_status, name, p) for name, p in providers.items()}
+        for name, future in futures.items():
+            try:
+                out.extend(future.result(timeout=PROVIDER_TIMEOUT_SECONDS))
+            except FutureTimeoutError:
+                out.append(ProviderStatus(provider=name, reachable=False, authenticated=False,
+                                          error=f"timeout after {PROVIDER_TIMEOUT_SECONDS:g}s"))
+            except Exception as exc:  # noqa: BLE001
+                out.append(ProviderStatus(provider=name, reachable=False, authenticated=False, error=_err(exc)))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return out
+
+
+def find_model(
+    catalog: Catalog, model_id: str, backend: str | None = None, cluster: str | None = None
+) -> ModelInfo | None:
+    """Exact-id lookup, optionally restricted to a backend (catalog provider key) and ALCF cluster."""
+    for name, pc in catalog.providers.items():
+        for model in pc.models:
+            if model.id != model_id:
+                continue
+            if backend is not None and backend not in (name, model.provider) and not (
+                model.provider or ""
+            ).startswith(f"{backend}-"):
+                continue
+            if cluster is not None and model.cluster != cluster:
+                continue
+            return model
+    return None
