@@ -39,10 +39,11 @@ from .base import (
     TestResult,
 )
 from .claude_code import ClaudeCodeHarness
+from .maki import MakiHarness
 from .opencode import OpenCodeHarness
 
 # PiHarness (pi.py) is future work and intentionally not registered.
-HARNESS_ADAPTERS: tuple[type, ...] = (ClaudeCodeHarness, OpenCodeHarness)
+HARNESS_ADAPTERS: tuple[type, ...] = (ClaudeCodeHarness, OpenCodeHarness, MakiHarness)
 
 __all__ = [
     "HARNESS_ADAPTERS",

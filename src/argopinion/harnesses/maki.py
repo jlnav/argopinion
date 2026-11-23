@@ -1,0 +1,354 @@
+"""maki.sh adapter — ~/.config/maki/providers.toml.
+
+This file is TOML. Each key is a provider slug (``argo``, ``alcf-inference-sophia``, …)
+with ``display_name``, ``protocol``, ``base_url``, ``api_key_env``/``api_key``,
+``default_model`` and an array of ``[[slug.models]]`` tables (``id`` + ``tier`` + …).
+
+Managed slugs are exactly the ``Endpoint.opencode_id`` values from
+``providers.endpoints`` (``argo``, ``alcf-inference-<cluster>``,
+``asksage-openai``, ``asksage-anthropic``). Any other provider (openrouter,
+telnyx, …) is never touched. The top-level map is the file itself — there is
+no ``providers`` wrapper.
+
+- ``render(None)`` (sync): add catalog models missing from managed provider
+  blocks that already exist; existing entries are left untouched; models no
+  longer in the catalog are recorded in ``last_removed`` and only deleted
+  when ``prune=True``.
+- ``render(sel)`` (swap): ensure the provider block + model entry exist, then
+  set ``default_model = "<model>"``. Secrets are never inlined except for
+  Argo's username (``api_key = "<username>"``); ALCF/AskSage use
+  ``api_key_env`` indirection.
+
+TOML note: the file is read with ``tomllib`` and rewritten with ``tomli_w``.
+``tomli_w`` serialises ``[[slug.models]]`` as inline ``models = [{…}]``
+arrays — semantically identical, but the style changes on first write. A
+timestamped ``.bak.<YYYYMMDD-HHMMSS>`` backup is made before any write.
+"""
+
+from __future__ import annotations
+
+import copy
+import shutil
+import tomllib
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import tomli_w
+
+from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
+from ..utils.fs import atomic_write, unified_diff
+from .base import HarnessStatus, IncompatibleSelection, Selection, SyncResult, TestResult
+
+if TYPE_CHECKING:
+    from ..data.catalog import Catalog
+    from ..providers.base import ModelInfo
+
+
+def _protocols(m: ModelInfo) -> list[str]:
+    md = m.metadata or {}
+    protos = md.get("protocols") or md.get("api_protocols")
+    if isinstance(protos, (list, tuple)):
+        return [str(p) for p in protos]
+    if m.variant in ("openai", "anthropic"):
+        return [m.variant]
+    for suffix in ("openai", "anthropic"):
+        if m.provider == f"asksage-{suffix}":
+            return [suffix]
+    return ["openai"]
+
+
+def _backend_of(m: ModelInfo) -> str:
+    return m.provider.split("-", 1)[0]
+
+
+def _belongs(m: ModelInfo, ep: Endpoint) -> bool:
+    if _backend_of(m) != ep.backend:
+        return False
+    if ep.backend == "alcf":
+        return _belongs_cluster(m, ep.cluster)
+    if ep.backend == "asksage":
+        return ep.protocol in _protocols(m)
+    return True
+
+
+def _belongs_cluster(m: ModelInfo, cluster: str | None) -> bool:
+    c = m.cluster or (m.provider.split("-", 1)[1] if "-" in m.provider else None)
+    return c == cluster
+
+
+def _protocol_for(ep: Endpoint) -> str:
+    if ep.opencode_id == "asksage-openai":
+        return "openai-responses"
+    return ep.protocol
+
+
+def _provider_label(ep: Endpoint) -> str:
+    if ep.backend == "argo":
+        return "Argo Gateway API"
+    if ep.backend == "alcf":
+        return f"ALCF Inference {(ep.cluster or '').capitalize()}".strip()
+    if ep.opencode_id == "asksage-openai":
+        return "AskSage OpenAI"
+    if ep.opencode_id == "asksage-anthropic":
+        return "AskSage (Anthropic)"
+    return ep.opencode_id
+
+
+def _argo_username() -> str | None:
+    try:
+        from ..config import load_settings
+
+        name = load_settings().argo_username
+        if name:
+            return name
+    except Exception:  # noqa: BLE001, S110 - fall back to token resolution
+        pass
+    from ..utils.secrets import resolve_token
+
+    return resolve_token("argo")
+
+
+def _model_entry(m: ModelInfo | None, model_id: str) -> dict[str, Any]:
+    entry: dict[str, Any] = {"id": model_id, "tier": "medium"}
+    if m is not None:
+        if m.context_length:
+            entry["context_window"] = m.context_length
+        if m.supports_vision:
+            entry["supports_vision"] = True
+    return entry
+
+
+def _detected_models(block: Any) -> list[dict[str, Any]]:
+    if isinstance(block, dict):
+        models = block.get("models")
+        if isinstance(models, list):
+            return [m for m in models if isinstance(m, dict) and isinstance(m.get("id"), str)]
+    return []
+
+
+class MakiHarness:
+    name = "maki"
+    binary = "maki"
+
+    def __init__(self, prune: bool = False, force: bool = False) -> None:
+        self.prune = prune
+        self.force = force
+        self.last_removed: list[str] = []
+
+    @property
+    def config_path(self) -> Path:
+        return Path.home() / ".config" / "maki" / "providers.toml"
+
+    @property
+    def config_paths(self) -> list[Path]:
+        return [self.config_path]
+
+    def _read(self) -> dict[str, Any]:
+        path = self.config_path
+        if not path.exists():
+            return {}
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+        return data if isinstance(data, dict) else {}
+
+    def _raw(self) -> str:
+        path = self.config_path
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    @staticmethod
+    def _dump(data: dict[str, Any]) -> str:
+        return tomli_w.dumps(data)
+
+    def _new_text(self, sel: Selection | None, catalog: Catalog) -> str:
+        rendered = self.render(sel, catalog)
+        raw = self._raw()
+        if raw:
+            try:
+                if rendered == self._read():
+                    return raw
+            except ValueError:
+                pass
+        text = self._dump(rendered)
+        if text and not text.endswith("\n"):
+            text += "\n"
+        return text
+
+    @staticmethod
+    def _new_provider_block(ep: Endpoint) -> dict[str, Any]:
+        block: dict[str, Any] = {
+            "display_name": _provider_label(ep),
+            "protocol": _protocol_for(ep),
+            "base_url": ep.opencode_base,
+        }
+        if ep.backend == "argo":
+            username = _argo_username()
+            if not username:
+                raise IncompatibleSelection(
+                    "Argo username unknown; run `argopinion connect argo` first."
+                )
+            block["api_key"] = username
+        else:
+            if ep.env_var:
+                block["api_key_env"] = ep.env_var
+            # api_key itself is not set — key comes from env
+        block["models"] = []
+        return block
+
+    def detect(self) -> HarnessStatus:
+        path = self.config_path
+        installed = path.parent.is_dir() or bool(self.binary and shutil.which(self.binary))
+        error = None
+        if path.exists():
+            try:
+                self._read()
+            except Exception as e:  # noqa: BLE001
+                error = f"parse error: {e}"
+        return HarnessStatus(self.name, installed, path.exists(), self.config_paths, error)
+
+    def current(self) -> Selection | None:
+        try:
+            data = self._read()
+        except Exception:  # noqa: BLE001
+            return None
+        for ep in ENDPOINTS.values():
+            block = data.get(ep.opencode_id)
+            if not isinstance(block, dict):
+                continue
+            mid = block.get("default_model")
+            if isinstance(mid, str) and mid:
+                return Selection(backend=ep.backend, model=mid, cluster=ep.cluster)
+        return None
+
+    def render(self, sel: Selection | None, catalog: Catalog) -> dict[str, Any]:
+        data = copy.deepcopy(self._read())
+        models = catalog.all_models()
+        self.last_removed = []
+
+        if sel is None:
+            for ep in ENDPOINTS.values():
+                pid = ep.opencode_id
+                block = data.get(pid)
+                if not isinstance(block, dict):
+                    continue
+                cat = {m.id: m for m in models if _belongs(m, ep)}
+                if not cat:
+                    continue
+                existing = block.get("models")
+                if not isinstance(existing, list):
+                    existing = []
+                    block["models"] = existing
+                existing_ids = {e.get("id") for e in existing if isinstance(e, dict) and isinstance(e.get("id"), str)}
+                for mid, m in cat.items():
+                    if mid not in existing_ids:
+                        existing.append(_model_entry(m, mid))
+                for entry in list(existing):
+                    mid = entry.get("id") if isinstance(entry, dict) else None
+                    if isinstance(mid, str) and mid not in cat:
+                        self.last_removed.append(f"{pid}/{mid}")
+                        if self.prune:
+                            existing[:] = [e for e in existing if not (isinstance(e, dict) and e.get("id") == mid)]
+            return data
+
+        backend_models = [
+            m for m in models if _backend_of(m) == sel.backend and (sel.backend != "alcf" or _belongs_cluster(m, sel.cluster))
+        ]
+        info = next((m for m in backend_models if m.id == sel.model), None)
+        if info is None and not self.force:
+            raise IncompatibleSelection(
+                f"Model {sel.model!r} not in catalog for {sel.backend}"
+                f"{'/' + sel.cluster if sel.cluster else ''}; use --force to override."
+            )
+        protocol = "openai"
+        if sel.backend == "asksage" and info is not None and "openai" not in _protocols(info):
+            protocol = "anthropic"
+        try:
+            ep = endpoint_for(sel.backend, sel.cluster, protocol=protocol)
+        except ValueError as e:
+            raise IncompatibleSelection(str(e)) from e
+        pid = ep.opencode_id
+        block = data.get(pid)
+        if not isinstance(block, dict):
+            block = self._new_provider_block(ep)
+            data[pid] = block
+        if not isinstance(block.get("models"), list):
+            block["models"] = []
+        existing_ids = {e.get("id") for e in block["models"] if isinstance(e, dict) and isinstance(e.get("id"), str)}
+        if sel.model not in existing_ids:
+            block["models"].append(_model_entry(info, sel.model))
+        block["default_model"] = sel.model
+        return data
+
+    def preview(self, sel: Selection | None, catalog: Catalog) -> str:
+        return unified_diff(self._raw(), self._new_text(sel, catalog), self.config_path)
+
+    def sync(self, sel: Selection | None, catalog: Catalog, dry_run: bool = False) -> SyncResult:
+        path = self.config_path
+        old = self._raw()
+        new = self._new_text(sel, catalog)
+        if new == old:
+            return SyncResult(self.name, updated=False)
+        diff = unified_diff(old, new, path)
+        if dry_run:
+            return SyncResult(self.name, updated=False, diff=diff)
+        backup = atomic_write(path, new, backup=True)
+        return SyncResult(self.name, updated=True, backup_path=backup, diff=diff, written_path=path)
+
+    def removed_models(self, catalog: Catalog) -> list[str]:
+        self.render(None, catalog)
+        return list(self.last_removed)
+
+    def check_warnings(self, catalog: Catalog) -> list[str]:
+        try:
+            data = self._read()
+        except Exception:  # noqa: BLE001
+            return []
+        warnings: list[str] = []
+        for ep in ENDPOINTS.values():
+            block = data.get(ep.opencode_id) if isinstance(data, dict) else None
+            if not isinstance(block, dict):
+                continue
+            mid = block.get("default_model")
+            if not isinstance(mid, str) or not mid:
+                continue
+            ids = {m.id for m in catalog.all_models() if _backend_of(m) == ep.backend and (ep.backend != "alcf" or _belongs_cluster(m, ep.cluster))}
+            if not ids:
+                continue
+            if mid not in ids:
+                where = f"{ep.backend}/{ep.cluster}" if ep.cluster else ep.backend
+                warnings.append(f"{self.name} ({ep.opencode_id}): model {mid!r} is not in the catalog for {where}")
+        return warnings
+
+    def test_call(self) -> TestResult:
+        from ..services.probe import probe_anthropic, probe_openai
+        from ..utils.secrets import resolve_token
+
+        try:
+            data = self._read()
+        except Exception:  # noqa: BLE001
+            data = {}
+        eps: list[tuple[Endpoint, str]] = []
+        for ep in ENDPOINTS.values():
+            block = data.get(ep.opencode_id) if isinstance(data, dict) else None
+            if not isinstance(block, dict):
+                continue
+            mid = block.get("default_model")
+            if isinstance(mid, str) and mid:
+                eps.append((ep, mid))
+        if not eps:
+            return TestResult(self.name, False, detail="no argopinion-managed model configured")
+        failures: list[str] = []
+        successes: list[str] = []
+        for ep, mid in eps:
+            token = resolve_token(ep.backend)  # type: ignore[arg-type]
+            if ep.protocol == "anthropic":
+                base = ep.anthropic_base or ep.opencode_base
+                res = probe_anthropic(base, token, mid, auth_style=ep.auth_style, harness=self.name, backend=ep.backend)
+            else:
+                res = probe_openai(ep.openai_base or ep.opencode_base, token, mid, auth_style=ep.auth_style, harness=self.name, backend=ep.backend)
+            if res.ok:
+                successes.append(f"{ep.opencode_id}/{mid}")
+            else:
+                failures.append(f"{ep.opencode_id}/{mid}: {res.detail}")
+        if failures:
+            return TestResult(self.name, False, detail="; ".join(failures), backend=None, model=None)
+        return TestResult(self.name, True, detail="ok: " + ", ".join(successes), backend=None, model=None)

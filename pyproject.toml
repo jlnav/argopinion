@@ -48,3 +48,6 @@ target-version = "py311"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[dependency-groups]
+dev = ["alcf-tokens>=0.4.0,<0.5", "alcf-ai>=0.21.0,<0.22"]

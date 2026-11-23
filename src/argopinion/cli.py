@@ -447,11 +447,14 @@ def models():
               help="README catalog sorts: newest | strongest | cheapest | most-expensive.")
 @click.option("--free-only", is_flag=True, help="Restrict to free-tier models (AskSage/ALCF).")
 @click.option("--backend", type=click.Choice(BACKENDS), default=None, help="Only this backend.")
+@click.option("--all", "show_all", is_flag=True, help="Include models without tool support (hidden by default).")
 @click.option("--refresh", is_flag=True, help="Force a live refresh before listing.")
-def models_list(sort: str, free_only: bool, backend: str | None, refresh: bool):
+def models_list(sort: str, free_only: bool, backend: str | None, show_all: bool, refresh: bool):
     """Print the aggregated catalog (cached 15 min; use `models check-new` to refresh)."""
     catalog = _catalog(refresh)
     items = catalog.all_models()
+    if not show_all:
+        items = [m for m in items if m.supports_tools]
     if free_only:
         items = [m for m in items if m.is_free]
     if backend:

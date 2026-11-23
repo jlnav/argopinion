@@ -66,7 +66,7 @@ def _adapter_class(name: str) -> type:
 
 def _make_adapter(name: str, *, prune: bool, force: bool) -> Any:
     cls = _adapter_class(name)
-    if name == "opencode":
+    if name in ("opencode", "maki"):
         return cls(prune=prune, force=force)
     if name == "claude-code":
         return cls(force=force)

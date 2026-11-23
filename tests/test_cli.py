@@ -27,10 +27,10 @@ def catalog():
         ModelInfo(id="gpt-4o", display_name="GPT-4o", provider="argo", context_length=128000,
                   supports_tools=True, price_input_per_mtok=2.5, price_output_per_mtok=10.0, aa_score=60,
                   created=datetime(2024, 5, 13)),
-        ModelInfo(id="claudeopus4", display_name="Opus", provider="argo", price_input_per_mtok=15.0,
-                  price_output_per_mtok=75.0, aa_score=70, metadata={"anthropic_ok": True}),
+        ModelInfo(id="claudeopus4", display_name="Opus", provider="argo", supports_tools=True,
+                  price_input_per_mtok=15.0, price_output_per_mtok=75.0, aa_score=70, metadata={"anthropic_ok": True}),
         ModelInfo(id="gpt-oss-120b", display_name="GPT OSS", provider="alcf", cluster="sophia",
-                  context_length=131072, is_free=True, created=datetime(2025, 8, 5),
+                  supports_tools=True, context_length=131072, is_free=True, created=datetime(2025, 8, 5),
                   metadata={"anthropic_ok": True}),
         ModelInfo(id="llama-8b", display_name="Llama", provider="alcf", cluster="metis", is_free=True),
     ]
@@ -79,7 +79,7 @@ def test_models_list_sorts(runner, cached):
     res = runner.invoke(cli, ["models", "list", "--sort", "newest"])
     assert _model_order(res.output)[:2] == ["gpt-oss-120b", "gpt-4o"]
 
-    res = runner.invoke(cli, ["models", "list", "--sort", "cheapest"])
+    res = runner.invoke(cli, ["models", "list", "--sort", "cheapest", "--all"])
     order = _model_order(res.output)
     assert order.index("gpt-4o") > order.index("llama-8b")
     assert order[-1] == "claudeopus4"
@@ -89,11 +89,19 @@ def test_models_list_sorts(runner, cached):
 
 
 def test_models_list_free_only_and_backend(runner, cached):
-    res = runner.invoke(cli, ["models", "list", "--free-only"])
+    res = runner.invoke(cli, ["models", "list", "--free-only", "--all"])
     assert sorted(_model_order(res.output)) == ["gpt-oss-120b", "llama-8b"]
     assert "free" in res.output
     res = runner.invoke(cli, ["models", "list", "--backend", "argo"])
     assert sorted(_model_order(res.output)) == ["claudeopus4", "gpt-4o"]
+
+
+def test_models_list_hides_non_tool_models_by_default(runner, cached):
+    res = runner.invoke(cli, ["models", "list"])
+    assert "llama-8b" not in res.output
+    assert "gpt-4o" in res.output
+    res = runner.invoke(cli, ["models", "list", "--all"])
+    assert "llama-8b" in res.output
 
 
 def test_models_compare(runner, cached):
