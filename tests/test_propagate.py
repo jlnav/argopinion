@@ -100,3 +100,151 @@ def test_undo_removes_newly_created_file(catalog):
 def test_unknown_harness_is_error(catalog):
     plan = propagate.build_plan(["nope"], catalog=catalog)
     assert plan.items[0].error
+
+
+def test_duplicate_selection_deduped(settings_file, catalog):
+    plan = propagate.build_plan(["claude-code", "claude-code"], SEL, catalog=catalog)
+    assert [i.name for i in plan.items] == ["claude-code"]
+
+
+def test_apply_aborts_when_file_changed_since_preview(settings_file, catalog):
+    plan = propagate.build_plan(["claude-code"], SEL, catalog=catalog)
+    assert plan.items[0].diff
+    changed = ORIGINAL + b"\n"
+    settings_file.write_bytes(changed)
+    results = propagate.apply(plan)
+    assert results[0].error and "changed on disk" in results[0].error
+    assert settings_file.read_bytes() == changed
+    reg = load_registry()
+    assert "last_sync_batch" not in reg
+    assert not reg.get("history")
+
+
+def test_malformed_registry_blocks_apply_before_writes(settings_file, catalog):
+    from argopinion.config import harness_registry
+
+    reg_path = harness_registry()
+    reg_path.parent.mkdir(parents=True, exist_ok=True)
+    reg_path.write_text("[[[not valid toml", encoding="utf-8")
+    plan = propagate.build_plan(["claude-code"], SEL, catalog=catalog)
+    with pytest.raises(ValueError, match=r"malformed harness registry.*harnesses\.toml"):
+        propagate.apply(plan)
+    assert settings_file.read_bytes() == ORIGINAL
+    assert not list(settings_file.parent.glob("*.bak.*"))
+
+
+def test_mid_loop_failure_keeps_successful_undo_state(settings_file, catalog):
+    plan = propagate.build_plan(["claude-code"], SEL, catalog=catalog)
+    assert plan.items[0].error is None and plan.items[0].diff
+
+    class _Boom:
+        name = "opencode"
+        config_paths = (Path.home() / ".config" / "opencode" / "opencode.json",)
+
+        def sync(self, *args, **kwargs):
+            raise RuntimeError("boom")
+
+    plan.items.append(propagate.HarnessPlan(name="opencode", adapter=_Boom(), selection=SEL))
+    results = propagate.apply(plan)
+    by_result = {r.harness: r for r in results}
+    assert by_result["claude-code"].updated
+    assert "boom" in (by_result["opencode"].error or "")
+
+    reg = load_registry()
+    assert registry_entry(reg, "claude-code")["last_sync"]
+    assert reg["last_sync_batch"] == ["claude-code"]
+    assert [h["harness"] for h in reg.get("history", [])] == ["claude-code"]
+
+    out = propagate.undo_last_sync()
+    assert [name for name, _, _ in out] == ["claude-code"]
+    assert settings_file.read_bytes() == ORIGINAL
+
+
+def _two_model_catalog():
+    return Catalog(providers={
+        "alcf": ProviderCatalog(models=[
+            ModelInfo(id="gpt-oss-120b", display_name="GPT OSS 120B", provider="alcf", cluster="sophia",
+                      is_free=True, metadata={"anthropic_ok": True, "api_protocols": ["chat", "messages"]}),
+            ModelInfo(id="gpt-oss-20b", display_name="GPT OSS 20B", provider="alcf", cluster="sophia",
+                      is_free=True, metadata={"anthropic_ok": True, "api_protocols": ["chat", "messages"]}),
+        ]),
+    })
+
+
+def test_two_batch_undo_restores_in_order(settings_file):
+    catalog = _two_model_catalog()
+    sel_a = Selection(backend="alcf", model="gpt-oss-120b", cluster="sophia")
+    sel_b = Selection(backend="alcf", model="gpt-oss-20b", cluster="sophia")
+
+    propagate.apply(propagate.build_plan(["claude-code"], sel_a, catalog=catalog))
+    after_a = settings_file.read_bytes()
+    assert b"gpt-oss-120b" in after_a
+
+    propagate.apply(propagate.build_plan(["claude-code"], sel_b, catalog=catalog))
+    assert b"gpt-oss-20b" in settings_file.read_bytes()
+
+    reg = load_registry()
+    assert len(reg.get("history", [])) == 2
+    assert {h["harness"] for h in reg["history"]} == {"claude-code"}
+    assert all(h.get("batch") for h in reg["history"])
+
+    out = propagate.undo_last_sync()
+    assert out[0][1] == settings_file
+    assert settings_file.read_bytes() == after_a  # undid batch 2 only
+    reg = load_registry()
+    assert len(reg.get("history", [])) == 1
+    assert reg.get("last_sync_batch") == ["claude-code"]
+
+    out = propagate.undo_last_sync()
+    assert settings_file.read_bytes() == ORIGINAL  # undid batch 1
+    reg = load_registry()
+    assert "history" not in reg
+    assert "last_sync_batch" not in reg
+    assert "last_backup" not in (registry_entry(reg, "claude-code") or {})
+
+    assert propagate.undo_last_sync() == []
+
+
+def test_undo_clears_last_backup(settings_file, catalog):
+    propagate.apply(propagate.build_plan(["claude-code"], SEL, catalog=catalog))
+    assert registry_entry(load_registry(), "claude-code").get("last_backup")
+    propagate.undo_last_sync()
+    assert "last_backup" not in (registry_entry(load_registry(), "claude-code") or {})
+
+
+def test_diff_redacts_inline_secrets(settings_file, catalog):
+    settings_file.write_text(
+        '{\n  "model": "sonnet",\n  "env": {\n'
+        '    "ANTHROPIC_AUTH_TOKEN": "sk-live-secret-123",\n'
+        '    "UNRELATED": "keepme"\n  }\n}\n',
+        encoding="utf-8",
+    )
+    plan = propagate.build_plan(["claude-code"], SEL, catalog=catalog)
+    diff = plan.items[0].diff
+    assert diff, "expected a diff"
+    assert "sk-live-secret-123" not in diff
+    assert "ANTHROPIC_AUTH_TOKEN" in diff
+    assert "***" in diff
+    assert "keepme" in diff
+
+
+def test_redact_diff_helper():
+    from argopinion.harnesses.base import redact_diff
+
+    raw = (
+        "--- a/x\n+++ b/x\n"
+        '-  "ANTHROPIC_AUTH_TOKEN": "sk-live-secret-123",\n'
+        '+  "ANTHROPIC_API_KEY": "sk-live-secret-456",\n'
+        "-ANTHROPIC_AUTH_TOKEN=sk-env-secret\n"
+        "-MY_PASSWORD = \"p4ssw0rd\"\n"
+        "-ordinary_thing: keepme\n"
+    )
+    redacted = redact_diff(raw)
+    assert "sk-live-secret-123" not in redacted
+    assert "sk-live-secret-456" not in redacted
+    assert "sk-env-secret" not in redacted
+    assert "p4ssw0rd" not in redacted
+    assert '"ANTHROPIC_AUTH_TOKEN": "***"' in redacted
+    assert "ANTHROPIC_AUTH_TOKEN=***" in redacted
+    assert "ordinary_thing: keepme" in redacted
+    assert "--- a/x" in redacted and "+++ b/x" in redacted

@@ -77,12 +77,19 @@ def get_adapter(name: str) -> Harness:
 
 
 def load_registry() -> dict[str, Any]:
-    """Read harnesses.toml; returns {'harnesses': []} if missing."""
+    """Read harnesses.toml; returns {'harnesses': []} if missing.
+
+    Raises ValueError naming the file when the TOML is malformed — callers
+    should treat this as fatal and refuse to touch any config before it is fixed.
+    """
     path = harness_registry()
     if not path.exists():
         return {"harnesses": []}
-    with path.open("rb") as f:
-        data = tomllib.load(f)
+    try:
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"malformed harness registry {path}: {exc}") from exc
     data.setdefault("harnesses", [])
     return data
 

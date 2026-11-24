@@ -39,6 +39,39 @@ from ..utils.fs import atomic_write, load_jsonc, unified_diff
 
 _INLINE_LIST_RE = re.compile(r'("(?:[^"\\]|\\.)*")\s*:\s*(\[[^\[\]{}\n]*\])')
 
+# Assignment-style secret lines (JSON `"KEY": "…"`, TOML `KEY = "…"`, `KEY=…`) whose
+# key looks like an auth token / API key / secret / password. Used to scrub diffs so
+# removed (or context) lines never print live credentials.
+_SECRET_ASSIGN_RE = re.compile(
+    r"(?P<key>\"?[A-Za-z0-9_.\-]*(?:AUTH_TOKEN|API_KEY|SECRET|PASSWORD)[A-Za-z0-9_.\-]*\"?)"
+    r"(?P<sep>\s*[:=]\s*)"
+    r"(?P<value>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|[^,\n}\]#]+)",
+    re.IGNORECASE,
+)
+
+
+def redact_diff(text: str) -> str:
+    """Mask values of assignment-style secret lines in a unified diff.
+
+    Any line carrying something like ``…AUTH_TOKEN… = "…"`` (JSON/TOML/env style)
+    keeps its key but has the value replaced by ``***``. Diff headers (``+++``/``---``)
+    are left alone. Every adapter that renders diffs through this helper gets redaction.
+    """
+    out: list[str] = []
+    for line in text.splitlines(keepends=True):
+        if line.startswith(("+++", "---")):
+            out.append(line)
+            continue
+
+        def _mask(m: re.Match[str]) -> str:
+            value = m.group("value")
+            if value[:1] in "\"'":
+                return f"{m.group('key')}{m.group('sep')}{value[0]}***{value[0]}"
+            return f"{m.group('key')}{m.group('sep')}***"
+
+        out.append(_SECRET_ASSIGN_RE.sub(_mask, line))
+    return "".join(out)
+
 if TYPE_CHECKING:
     from ..data.catalog import Catalog
 
@@ -180,7 +213,7 @@ class JsonHarnessBase:
         return HarnessStatus(self.name, installed, path.exists(), self.config_paths, error)
 
     def preview(self, sel: Selection | None, catalog: Catalog) -> str:
-        return unified_diff(self._raw(), self._new_text(sel, catalog), self.config_path)
+        return redact_diff(unified_diff(self._raw(), self._new_text(sel, catalog), self.config_path))
 
     def sync(self, sel: Selection | None, catalog: Catalog, dry_run: bool = False) -> SyncResult:
         path = self.config_path
@@ -188,7 +221,7 @@ class JsonHarnessBase:
         new = self._new_text(sel, catalog)
         if new == old:
             return SyncResult(self.name, updated=False)
-        diff = unified_diff(old, new, path)
+        diff = redact_diff(unified_diff(old, new, path))
         if dry_run:
             return SyncResult(self.name, updated=False, diff=diff)
         backup = atomic_write(path, new, backup=True)
