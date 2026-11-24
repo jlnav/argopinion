@@ -208,9 +208,17 @@ def test_not_implemented_friendly(runner):
     assert res.exit_code == 2
     assert "proxy start` is not implemented yet" in res.output
     assert "Traceback" not in res.output
-    for args in (["doctor"], [], ["recommend"]):
+    for args in (["doctor"], ["recommend"]):
         res = runner.invoke(cli, args)
         assert res.exit_code == 2 and "not implemented yet" in res.output, args
+
+
+def test_bare_invocation_launches_dashboard(runner, monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli_mod, "_launch", lambda host, port, reload: calls.append((host, port, reload)))
+    res = runner.invoke(cli, ["--port", "7999"])
+    assert res.exit_code == 0
+    assert calls == [(cli_mod.DEFAULT_HOST, 7999, False)]
 
 
 # ------------------------------------------------------------ TTL / caching

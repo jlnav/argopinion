@@ -1,17 +1,4 @@
-"""NiceGUI entry point.
-
-Spec: `argopinion` (or `argopinion start`) launches the dashboard at
-http://127.0.0.1:7777 (see cli.py / config.DEFAULT_PORT).
-
-Structure:
-- one @ui.page per tab: Overview (/), Connect (/connect), Models (/models),
-  Harnesses (/harnesses), Recommend (/recommend) — see ui/pages/*.
-- shared chrome (header, nav drawer, status dots, footer) lives in ui/layout.py::frame()
-- pages are thin: they bind UI widgets to services/* (discovery, propagate,
-  recommend, proxy) — no business logic in ui/.
-- first launch runs the Connect → Pick → Sync flow (<60s budget from README);
-  if no providers are authenticated, Overview CTA "Connect All" deep-links to /connect.
-"""
+"""NiceGUI entry point for the local dashboard."""
 
 from __future__ import annotations
 
@@ -19,17 +6,14 @@ from .config import DEFAULT_HOST, DEFAULT_PORT
 
 
 def create_app():
-    """Build and return the NiceGUI app.
-
-    TODO:
-    - register ui/pages modules as @ui.page routes
-    - mount frame() chrome (header w/ last-refresh + provider status dots + Refresh button)
-    - kick off initial catalog refresh as a background task (non-blocking; skeleton shows cached data)
-    """
-    raise NotImplementedError
+    """Register all pages for the NiceGUI ASGI app."""
+    # Importing the page modules runs their @ui.page decorators.
+    from .ui import pages  # noqa: F401
 
 
-def run(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, reload: bool = False):
-    """Launch the dashboard. Called by `argopinion` / `argopinion start`."""
-    create_app()  # then app.run(host=host, port=port, reload=reload) once implemented
-    raise NotImplementedError
+def run(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, reload: bool = False) -> None:
+    """Launch the dashboard. Called by ``argopinion`` / ``argopinion start``."""
+    from nicegui import ui
+
+    create_app()
+    ui.run(host=host, port=port, reload=reload, title="argopinion", show=False)

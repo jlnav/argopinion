@@ -1,6 +1,6 @@
 # argopinion
 
-> **Status:** CLI slice implemented (`connect`, `status`, `models`, `harnesses` for Claude Code + opencode + maki). The dashboard, LiteLLM proxy, `recommend`, and `doctor` are **not implemented yet (stubs)** — running them prints "not implemented yet" and exits 2 — see `PROGRESS.md`. The rest of this README is the design spec.
+> **Status:** CLI slice implemented (`connect`, `status`, `models`, `harnesses` for Claude Code + opencode + maki). The LiteLLM proxy, `recommend`, and `doctor` are **not implemented yet (stubs)** — running them prints "not implemented yet" and exits 2. The NiceGUI dashboard launches via `argopinion` / `argopinion start` (Recommend tab still a stub) — see `PROGRESS.md`. The rest of this README is the design spec.
 
 An ANL AI/model guide and utility.
 
@@ -22,21 +22,21 @@ Requires Python >= 3.11. Installing the package provides two equivalent entry po
 ```bash
 argopinion status       # CLI health-check of all backends + harnesses
 argopinion models list  # recommended, tools-capable models across connected backends
-argopinion              # dashboard — NOT implemented yet (stub)
+argopinion              # launch the NiceGUI dashboard (Recommend tab is still a stub)
 argopinion doctor       # diagnose auth / proxy / settings.json issues — NOT implemented yet (stub)
 ```
 
-> **Not implemented yet (stubs):** the NiceGUI dashboard (bare `argopinion` / `argopinion start`), `argopinion doctor`, `argopinion recommend`, and `argopinion proxy` all exist as CLI commands but raise a friendly "not implemented yet" (exit code 2). The CLI commands above them are what works today.
+> **Not implemented yet (stubs):** `argopinion doctor`, `argopinion recommend`, and `argopinion proxy` exist as CLI commands but raise a friendly "not implemented yet" (exit code 2). The CLI commands above them are what works today. The dashboard itself launches via `argopinion` / `argopinion start`; its Recommend tab is still a stub.
 >
-> First launch (once the dashboard lands) will walk you through **Connect → Pick → Sync** in < 60s.
+> First launch walks you through **Connect → Pick → Sync** in < 60s.
 
 ---
 
 ## Usage — Dashboard
 
-> **Not implemented yet (stub).** `argopinion` / `argopinion start` does not launch a working dashboard today — it exits with "not implemented yet". The tabs below are the design spec; the **CLI mirror** blocks under each tab are the working interface.
+> The NiceGUI dashboard launches via `argopinion` / `argopinion start` and opens `http://localhost:7777`. Tabs: Overview, Connect, Models, Harnesses, Recommend. The **Recommend** tab is still a stub ("not implemented yet"); the **CLI mirror** blocks under each tab are the headless interface.
 
-The dashboard (when implemented) will open `http://localhost:7777` with 4 tabs. Each is a 1-click solution to a user story.
+The dashboard opens with 5 tabs. Each is a 1-click solution to a user story.
 
 ### 1. Connect — One place for all backends
 
