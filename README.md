@@ -1,6 +1,6 @@
 # argopinion
 
-> **Status:** CLI slice implemented (`connect`, `status`, `models`, `harnesses` for Claude Code + opencode). Dashboard, LiteLLM proxy, recommend, and doctor are WIP — see `PROGRESS.md`. The rest of this README is the design spec.
+> **Status:** CLI slice implemented (`connect`, `status`, `models`, `harnesses` for Claude Code + opencode + maki). The dashboard, LiteLLM proxy, `recommend`, and `doctor` are **not implemented yet (stubs)** — running them prints "not implemented yet" and exits 2 — see `PROGRESS.md`. The rest of this README is the design spec.
 
 An ANL AI/model guide and utility.
 
@@ -15,23 +15,28 @@ git clone https://github.com/jlnav/argopinion && cd argopinion
 pip install -e .
 ```
 
-Requires Python >= 3.11.
+Requires Python >= 3.11. Installing the package provides two equivalent entry points: `argopinion` and the short alias `ao` (e.g. `ao status` ≡ `argopinion status`).
 
 ## Quick Start
 
 ```bash
-argopinion              # opens dashboard in browser (NiceGUI)
 argopinion status       # CLI health-check of all backends + harnesses
-argopinion doctor       # diagnose auth / proxy / settings.json issues
+argopinion models list  # recommended, tools-capable models across connected backends
+argopinion              # dashboard — NOT implemented yet (stub)
+argopinion doctor       # diagnose auth / proxy / settings.json issues — NOT implemented yet (stub)
 ```
 
-First launch walks you through **Connect → Pick → Sync** in < 60s.
+> **Not implemented yet (stubs):** the NiceGUI dashboard (bare `argopinion` / `argopinion start`), `argopinion doctor`, `argopinion recommend`, and `argopinion proxy` all exist as CLI commands but raise a friendly "not implemented yet" (exit code 2). The CLI commands above them are what works today.
+>
+> First launch (once the dashboard lands) will walk you through **Connect → Pick → Sync** in < 60s.
 
 ---
 
 ## Usage — Dashboard
 
-Run `argopinion` to open `http://localhost:7777`. The dashboard has 4 tabs. Each is a 1-click solution to a user story.
+> **Not implemented yet (stub).** `argopinion` / `argopinion start` does not launch a working dashboard today — it exits with "not implemented yet". The tabs below are the design spec; the **CLI mirror** blocks under each tab are the working interface.
+
+The dashboard (when implemented) will open `http://localhost:7777` with 4 tabs. Each is a 1-click solution to a user story.
 
 ### 1. Connect — One place for all backends
 
@@ -51,7 +56,13 @@ CLI mirror:
 argopinion connect argo
 argopinion connect alcf --cluster sophia
 argopinion connect all
-argopinion proxy start|stop|status
+argopinion proxy start|stop|status   # NOT implemented yet (stub)
+```
+
+Credentials for harnesses (also used by Claude Code's `apiKeyHelper`) can be printed on stdout — nothing else is printed, so it is safe to wire into scripts:
+
+```bash
+argopinion secret get argo|asksage|alcf   # prints the credential for PROVIDER
 ```
 
 ### 2. Models — Newest / Strongest / Cheapest, without the research
@@ -76,10 +87,18 @@ Key actions:
 
 CLI mirror:
 ```bash
-argopinion models list --sort strongest --free-only
-argopinion models compare gpt-4o claude-3.5-sonnet llama-3.1-405b
+argopinion models list                      # default: recommended, tools-capable models only
+argopinion models list --all                # include non-recommended models
+argopinion models list --include-non-tools  # also include models without tool support
+                                            # (only meaningful with --all — use `--all --include-non-tools` to see everything)
+argopinion models list --refresh            # force a live refresh before listing (cache is 15 min)
+argopinion models list --backend alcf       # only one backend (argo | asksage | alcf)
+argopinion models list --sort newest|strongest|cheapest|most-expensive [--free-only]
+argopinion models compare gpt-oss-120b <id2> <id3>
 argopinion models check-new   # curls each backend, shows "3 new models available"
 ```
+
+By default `models list` shows only **recommended, tools-capable** models. `--all` also includes non-recommended models; `--include-non-tools` also includes models without tool support and is only meaningful together with `--all`. Default sort is `strongest`; results come from a 15-minute cache unless `--refresh` is passed.
 
 ### 3. Harnesses — Stop editing `settings.json` by hand
 
@@ -92,7 +111,7 @@ Active Harness: [Claude Code ▾]   Backend: [Argo ▾]   Model: [claude-3.5-son
                                    Proxy: auto-managed (LiteLLM) — non-Anthropic models translated transparently
 ```
 
-- Detected harnesses auto-listed: Claude Code, Open WebUI, Continue, etc. (from known `settings.json`/`config.json` paths).
+- Detected harnesses auto-listed: **Claude Code** (`claude-code`), **OpenCode** (`opencode`), and **maki** (`~/.config/maki/providers.toml`) — from known `settings.json`/`config.json`/`providers.toml` paths.
 - Changing Backend/Model and hitting **Apply** rewrites the correct config + restarts proxy if needed. No manual JSON.
 - **Swap ALCF backend** is just another Backend option inside the same dropdown.
 
@@ -115,10 +134,15 @@ argopinion harnesses scan
 argopinion harnesses check          # preview new/retired models
 argopinion harnesses sync --dry-run
 argopinion harnesses sync --test    # sync + test-call each
-argopinion harnesses swap --harness claude-code --backend alcf --model llama-3.3-70b --cluster sophia
+argopinion harnesses swap --harness claude-code --backend alcf --cluster sophia --model gpt-oss-120b
+argopinion harnesses undo           # restore previous config from the last sync/swap's backups
 ```
 
+> Claude Code swaps are only allowed to models that are tool-calling and Anthropic-`/v1/messages`-compatible (`anthropic_ok` in the catalog) — e.g. `gpt-oss-120b` on ALCF Sophia. Anything else is refused unless you pass `--force`.
+
 ### 4. Recommend — Personal, not just a table
+
+> **Not implemented yet (stub).** `argopinion recommend` exits with "not implemented yet". This section is the design spec.
 
 Solves: *“Personal recommendations so users don’t need to compare everything themselves.”*
 
@@ -132,7 +156,7 @@ Extras:
 - **Ask AI:** Chat box grounded in the live catalog + Artificial Analysis data — e.g. “What’s cheapest for 100k-token RAG?”
 - **Cost Calculator:** Slider for tokens/month → estimated $ across backends.
 
-CLI mirror:
+CLI mirror — **not implemented yet (stub)**:
 ```bash
 argopinion recommend --role ai-developer --task agents --budget free-only
 argopinion recommend chat "best ALCF model for code review?"
@@ -153,7 +177,7 @@ argopinion recommend chat "best ALCF model for code review?"
 
 ## Notes
 
-- **LiteLLM proxy** runs on `localhost:4000` by default, startable with a button or `argopinion proxy start`. No manual config; argopinion writes the proxy config from your connected backends.
+- **LiteLLM proxy** (`localhost:4000`) — **not implemented yet (stub)**; `argopinion proxy start|stop|status` exists but does nothing yet. When implemented: no manual config; argopinion will write the proxy config from your connected backends.
 - **New-model checks** are cached (15 min) and never overwrite without preview + backup.
 - **Charts:** Artificial Analysis data fetched daily, available offline after first run.
 

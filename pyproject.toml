@@ -1,10 +1,8 @@
 [project]
 authors = [{name = "jlnav", email = "jnavarro@anl.gov"}]
-dependencies = ["nicegui>=4.0.0,<5",
-                "requests>=2.34.2,<3",
+dependencies = ["requests>=2.34.2,<3",
                 "click>=8.5.1,<9",
                 "alcf-tokens>=0.4.0,<0.5",
-                "alcf-ai>=0.21.0,<0.22",
                 "keyring>=25.0",
                 "tomli-w>=1.0",
 ]
@@ -15,6 +13,7 @@ readme = "README.md"
 
 [project.scripts]
 argopinion = "argopinion.cli:cli"
+ao = "argopinion.cli:cli"
 
 [build-system]
 build-backend = "hatchling.build"
@@ -39,6 +38,7 @@ dev = ["dev"]
 pip = ">=26.2.2,<27"
 black = ">=26.1.0,<27"
 pytest = "*"
+pytest-cov = "*"
 ruff = "*"
 responses = "*"
 
@@ -50,4 +50,4 @@ target-version = "py311"
 testpaths = ["tests"]
 
 [dependency-groups]
-dev = ["alcf-tokens>=0.4.0,<0.5", "alcf-ai>=0.21.0,<0.22"]
+dev = ["alcf-tokens>=0.4.0,<0.5"]
