@@ -18,11 +18,12 @@ from __future__ import annotations
 
 import copy
 import shutil
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..providers.endpoints import endpoint_by_anthropic_base, endpoint_for
-from ..utils.fs import merge_json
+from ..utils.fs import loads_jsonc, merge_json
 from .base import IncompatibleSelection, JsonHarnessBase, Selection, TestResult
 
 if TYPE_CHECKING:
@@ -38,7 +39,7 @@ def _matches_backend(m: ModelInfo, backend: str, cluster: str | None) -> bool:
     prov = m.provider or ""
     if prov != backend and not prov.startswith(f"{backend}-"):
         return False
-    if backend == "alcf" and cluster:
+    if backend == "alcf":
         m_cluster = m.cluster or (prov.split("-", 1)[1] if "-" in prov else None)
         return m_cluster == cluster
     return True
@@ -59,6 +60,21 @@ class ClaudeCodeHarness(JsonHarnessBase):
     def config_path(self) -> Path:
         return Path.home() / ".claude" / "settings.json"
 
+    def _read(self) -> dict:
+        path = self.config_path
+        if not path.exists():
+            return {}
+        text = path.read_text(encoding="utf-8")
+        if not text.strip():
+            return {}
+        try:
+            data = loads_jsonc(text)
+        except ValueError as e:
+            raise ValueError(f"invalid JSON in {path}: {e}") from e
+        if not isinstance(data, dict):
+            raise ValueError(f"expected a JSON object at top level of {path}")  # noqa: TRY004
+        return data
+
     # -- validation -------------------------------------------------------
     def _validate(self, sel: Selection, catalog: Catalog):
         try:
@@ -71,7 +87,7 @@ class ClaudeCodeHarness(JsonHarnessBase):
         if self.force:
             return endpoint
         models = _backend_models(catalog, sel.backend, sel.cluster)
-        compatible = sorted({m.id for m in models if m.metadata.get("anthropic_ok")})
+        compatible = sorted({m.id for m in models if (m.metadata or {}).get("anthropic_ok")})
         hint = (
             f" Compatible models: {', '.join(compatible[:10])}" + (" …" if len(compatible) > 10 else "")
             if compatible
@@ -82,10 +98,12 @@ class ClaudeCodeHarness(JsonHarnessBase):
             raise IncompatibleSelection(
                 f"Model {sel.model!r} not found in catalog for {where}.{hint} (use --force to override)"
             )
-        if not found.metadata.get("anthropic_ok"):
+        found_meta = found.metadata or {}
+        if not found_meta.get("anthropic_ok"):
             raise IncompatibleSelection(
-                f"Model {sel.model!r} on {where} does not support the Anthropic messages API.{hint}"
-                " (use --force to override)"
+                f"Model {sel.model!r} on {where} does not support the Anthropic messages API"
+                " (for alcf, models must be marked anthropic_ok in the catalog)."
+                f"{hint} (use --force to override)"
             )
         return endpoint
 
@@ -95,7 +113,7 @@ class ClaudeCodeHarness(JsonHarnessBase):
         if sel is None:
             return current
         endpoint = self._validate(sel, catalog)
-        exe = shutil.which("argopinion") or "argopinion"
+        exe = shutil.which("argopinion") or str(Path(sys.argv[0]).resolve())
         env_patch: dict[str, str] = {"ANTHROPIC_BASE_URL": endpoint.anthropic_base or ""}
         env_patch.update({k: sel.model for k in _ALIAS_ENV})
         if sel.backend == "argo":

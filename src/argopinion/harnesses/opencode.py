@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
+from ..utils.fs import loads_jsonc
 from .base import IncompatibleSelection, JsonHarnessBase, Selection, TestResult
 
 if TYPE_CHECKING:
@@ -100,6 +101,21 @@ class OpenCodeHarness(JsonHarnessBase):
     def config_path(self) -> Path:
         return Path.home() / ".config" / "opencode" / "opencode.json"
 
+    def _read(self) -> dict:
+        path = self.config_path
+        if not path.exists():
+            return {}
+        text = path.read_text(encoding="utf-8")
+        if not text.strip():
+            return {}
+        try:
+            data = loads_jsonc(text)
+        except ValueError as e:
+            raise ValueError(f"invalid JSON in {path}: {e}") from e
+        if not isinstance(data, dict):
+            raise ValueError(f"expected a JSON object at top level of {path}")  # noqa: TRY004
+        return data
+
     # -- helpers ----------------------------------------------------------
     @staticmethod
     def _providers_key(data: dict) -> str:
@@ -146,9 +162,13 @@ class OpenCodeHarness(JsonHarnessBase):
     def render(self, sel: Selection | None, catalog: Catalog) -> dict:
         data = copy.deepcopy(self._read())
         key = self._providers_key(data)
-        providers = data.get(key)
-        if not isinstance(providers, dict):
-            providers = {}
+        for candidate in ("providers", "provider"):
+            if candidate in data and not isinstance(data[candidate], dict):
+                raise ValueError(
+                    f"expected {candidate!r} in {self.config_path} to be a JSON object, "
+                    f"got {type(data[candidate]).__name__}"
+                )
+        providers = data.get(key, {})
         models = catalog.all_models()
         self.last_removed = []
 

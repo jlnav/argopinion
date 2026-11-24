@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -153,3 +154,40 @@ def test_test_call_routes_probe(cfg, monkeypatch):
     h.test_call()
     assert calls[0] == ("o", "https://apps.inside.anl.gov/argoapi/v1", "gpt6luna")
     assert calls[1] == ("a", "https://api.asksage.anl.gov/server/anthropic", "claude-old")
+
+
+def test_top_level_array_raises_value_error(cfg):
+    cfg.write_text("[1, 2, 3]\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="expected a JSON object at top level"):
+        OpenCodeHarness().render(None, _catalog())
+
+
+def test_invalid_json_names_path(cfg):
+    cfg.write_text("{ not json", encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape(str(cfg))):
+        OpenCodeHarness().render(None, _catalog())
+
+
+def test_empty_config_treated_as_empty(cfg):
+    cfg.write_text("  \n", encoding="utf-8")
+    assert OpenCodeHarness().render(None, _catalog()) == {}
+    assert OpenCodeHarness().sync(None, _catalog()).updated is False
+
+
+@pytest.mark.parametrize("key", ["providers", "provider"])
+@pytest.mark.parametrize("bad", ["null", "\"oops\"", "[1]"])
+def test_non_dict_provider_key_raises(cfg, key, bad):
+    cfg.write_text(f'{{"{key}": {bad}}}', encoding="utf-8")
+    with pytest.raises(ValueError, match=key):
+        OpenCodeHarness().render(None, _catalog())
+    with pytest.raises(ValueError, match=key):
+        OpenCodeHarness().sync(None, _catalog())
+
+
+def test_plural_providers_key_preserved_on_swap(cfg):
+    h = OpenCodeHarness()
+    h.sync(Selection("alcf", "tara-model", "tara"), _catalog())
+    out = json.loads(cfg.read_text())
+    assert "providers" in out and "provider" not in out
+    assert "tara-model" in out["providers"]["alcf-inference-tara"]["models"]
+    assert out["model"] == "alcf-inference-tara/tara-model"

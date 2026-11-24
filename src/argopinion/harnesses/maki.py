@@ -15,7 +15,8 @@ no ``providers`` wrapper.
   longer in the catalog are recorded in ``last_removed`` and only deleted
   when ``prune=True``.
 - ``render(sel)`` (swap): ensure the provider block + model entry exist, then
-  set ``default_model = "<model>"``. Secrets are never inlined except for
+  set ``default_model = "<model>"`` and clear ``default_model`` from every other managed
+  block (so ``current()`` is unambiguous). Secrets are never inlined except for
   Argo's username (``api_key = "<username>"``); ALCF/AskSage use
   ``api_key_env`` indirection.
 
@@ -35,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 
 import tomli_w
 
-from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
+from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_for
 from ..utils.fs import atomic_write, unified_diff
 from .base import HarnessStatus, IncompatibleSelection, Selection, SyncResult, TestResult
 
@@ -118,14 +119,6 @@ def _model_entry(m: ModelInfo | None, model_id: str) -> dict[str, Any]:
     return entry
 
 
-def _detected_models(block: Any) -> list[dict[str, Any]]:
-    if isinstance(block, dict):
-        models = block.get("models")
-        if isinstance(models, list):
-            return [m for m in models if isinstance(m, dict) and isinstance(m.get("id"), str)]
-    return []
-
-
 class MakiHarness:
     name = "maki"
     binary = "maki"
@@ -206,6 +199,14 @@ class MakiHarness:
         return HarnessStatus(self.name, installed, path.exists(), self.config_paths, error)
 
     def current(self) -> Selection | None:
+        """Return the selection named by ``default_model`` in a managed block.
+
+        If several managed blocks carry a ``default_model`` (e.g. a hand-edited
+        file), the first one in ``ENDPOINTS`` definition order wins — argo,
+        then asksage-openai, asksage-anthropic, then the ALCF clusters. This is
+        deterministic; ``render(sel)`` clears ``default_model`` from all other
+        managed blocks so a fresh swap never leaves ambiguity.
+        """
         try:
             data = self._read()
         except Exception:  # noqa: BLE001
@@ -276,6 +277,14 @@ class MakiHarness:
         if sel.model not in existing_ids:
             block["models"].append(_model_entry(info, sel.model))
         block["default_model"] = sel.model
+        # Swap semantics: exactly one managed block may carry ``default_model``.
+        # Clear it from every other managed block so ``current()`` is unambiguous.
+        managed_ids = {ep.opencode_id for ep in ENDPOINTS.values()}
+        for other_pid, other in data.items():
+            if other_pid == pid or other_pid not in managed_ids:
+                continue
+            if isinstance(other, dict):
+                other.pop("default_model", None)
         return data
 
     def preview(self, sel: Selection | None, catalog: Catalog) -> str:
@@ -319,36 +328,58 @@ class MakiHarness:
         return warnings
 
     def test_call(self) -> TestResult:
-        from ..services.probe import probe_anthropic, probe_openai
+        """Protocol-agnostic smoke test: ``GET {base_url}/models`` on each managed block.
+
+        Every endpoint behind a managed block serves a model index there, so this
+        works regardless of the wire protocol the block declares (maki writes
+        ``openai-responses`` for asksage-openai, which the chat-completions probe
+        cannot speak). The block's own ``base_url`` is probed; falls back to the
+        catalog ``opencode_base`` when the block omits it.
+        """
+        import time
+
+        from ..providers._http import ProviderError, get_json
         from ..utils.secrets import resolve_token
 
         try:
             data = self._read()
         except Exception:  # noqa: BLE001
             data = {}
-        eps: list[tuple[Endpoint, str]] = []
+        eps: list[tuple[Endpoint, str, str]] = []
         for ep in ENDPOINTS.values():
             block = data.get(ep.opencode_id) if isinstance(data, dict) else None
             if not isinstance(block, dict):
                 continue
             mid = block.get("default_model")
-            if isinstance(mid, str) and mid:
-                eps.append((ep, mid))
+            if not isinstance(mid, str) or not mid:
+                continue
+            base = block.get("base_url")
+            if not isinstance(base, str) or not base.strip():
+                base = ep.opencode_base
+            eps.append((ep, mid, base.rstrip("/")))
         if not eps:
             return TestResult(self.name, False, detail="no argopinion-managed model configured")
         failures: list[str] = []
         successes: list[str] = []
-        for ep, mid in eps:
+        latencies: list[float] = []
+        for ep, mid, base in eps:
             token = resolve_token(ep.backend)  # type: ignore[arg-type]
-            if ep.protocol == "anthropic":
-                base = ep.anthropic_base or ep.opencode_base
-                res = probe_anthropic(base, token, mid, auth_style=ep.auth_style, harness=self.name, backend=ep.backend)
-            else:
-                res = probe_openai(ep.openai_base or ep.opencode_base, token, mid, auth_style=ep.auth_style, harness=self.name, backend=ep.backend)
-            if res.ok:
-                successes.append(f"{ep.opencode_id}/{mid}")
-            else:
-                failures.append(f"{ep.opencode_id}/{mid}: {res.detail}")
+            headers = {"x-api-key": token} if (token and ep.auth_style == "x-api-key") else None
+            url = f"{base}/models"
+            start = time.perf_counter()
+            try:
+                get_json(url, token=token, headers=headers, timeout=10)
+            except ProviderError as e:
+                detail = str(e).replace(token, "***") if token else str(e)
+                failures.append(f"{ep.opencode_id}/{mid}: {detail}")
+                continue
+            except Exception as e:  # noqa: BLE001 - never raise out of a probe
+                detail = str(e).replace(token, "***") if token else str(e)
+                failures.append(f"{ep.opencode_id}/{mid}: {detail}")
+                continue
+            latencies.append((time.perf_counter() - start) * 1000)
+            successes.append(f"{ep.opencode_id}/{mid}")
         if failures:
             return TestResult(self.name, False, detail="; ".join(failures), backend=None, model=None)
-        return TestResult(self.name, True, detail="ok: " + ", ".join(successes), backend=None, model=None)
+        latency = sum(latencies) / len(latencies) if latencies else None
+        return TestResult(self.name, True, latency_ms=latency, detail="ok: " + ", ".join(successes), backend=None, model=None)

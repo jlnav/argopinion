@@ -1,4 +1,6 @@
 import json
+import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -166,3 +168,59 @@ def test_test_call(settings_file, catalog, monkeypatch):
 def test_test_call_unconfigured():
     res = ClaudeCodeHarness().test_call()
     assert not res.ok and res.detail == "not configured by a known backend"
+
+
+def test_top_level_array_raises_value_error(settings_file, catalog):
+    settings_file.write_text("[1, 2, 3]\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="expected a JSON object at top level"):
+        ClaudeCodeHarness().render(SOPHIA, catalog)
+
+
+def test_empty_config_treated_as_empty(settings_file, catalog):
+    settings_file.write_text("   \n", encoding="utf-8")
+    out = ClaudeCodeHarness().render(SOPHIA, catalog)
+    assert out["model"] == "gpt-oss-120b"
+    assert out["env"]["ANTHROPIC_BASE_URL"] == SOPHIA_BASE
+
+
+def test_invalid_json_names_path(settings_file, catalog):
+    settings_file.write_text("{ not json", encoding="utf-8")
+    with pytest.raises(ValueError, match=re.escape(str(settings_file))):
+        ClaudeCodeHarness().render(SOPHIA, catalog)
+
+
+def test_metadata_none_does_not_crash_validation(settings_file):
+    m_none = _m("meta-none", "alcf", "sophia")
+    m_none.metadata = None
+    cat = Catalog(providers={"alcf": ProviderCatalog(models=[
+        _m("gpt-oss-120b", "alcf", "sophia", ok=True), m_none,
+    ])})
+    out = ClaudeCodeHarness().render(SOPHIA, cat)
+    assert out["model"] == "gpt-oss-120b"
+    with pytest.raises(IncompatibleSelection):
+        ClaudeCodeHarness().render(Selection("alcf", "meta-none", "sophia"), cat)
+
+
+def test_incompatible_message_mentions_anthropic_ok(settings_file, catalog):
+    with pytest.raises(IncompatibleSelection, match="anthropic_ok"):
+        ClaudeCodeHarness().render(Selection("alcf", "llama-8b", "sophia"), catalog)
+
+
+def test_apikeyhelper_falls_back_to_argv0(settings_file, catalog, monkeypatch):
+    monkeypatch.setattr("argopinion.harnesses.claude_code.shutil.which", lambda name: None)
+    monkeypatch.setattr(sys, "argv", ["bin/argopinion", "sync"])
+    out = ClaudeCodeHarness().render(SOPHIA, catalog)
+    assert out["apiKeyHelper"] == f"{Path('bin/argopinion').resolve()} secret get alcf"
+
+
+def test_matches_backend_alcf_cluster_semantics():
+    from argopinion.harnesses.claude_code import _matches_backend
+
+    sophia = _m("a", "alcf", "sophia")
+    clusterless = _m("b", "alcf", None)
+    sophia_prov = _m("c", "alcf-sophia", None)
+    assert _matches_backend(sophia, "alcf", "sophia")
+    assert not _matches_backend(clusterless, "alcf", "sophia")
+    assert _matches_backend(clusterless, "alcf", None)
+    assert not _matches_backend(sophia, "alcf", None)
+    assert _matches_backend(sophia_prov, "alcf", "sophia")
