@@ -21,6 +21,10 @@ from typing import Any
 def atomic_write(path: Path, content: str, *, backup: bool = True) -> Path | None:
     """Write text atomically, preserving the existing mode and optionally backing it up."""
     path = Path(path)
+    if path.is_symlink():
+        # Dotfiles-friendly: write through the symlink to its target instead
+        # of replacing the link itself with a regular file.
+        path = Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     backup_path = backup_file(path) if backup and path.exists() else None
     mode = path.stat().st_mode & 0o7777 if path.exists() else None
@@ -63,18 +67,57 @@ def merge_json(base: dict, patch: dict) -> dict:
 
 
 def _strip_jsonc(text: str) -> str:
-    """Remove JSONC comments and trailing commas with a string-aware scanner."""
+    """Remove JSONC comments and trailing commas in a single string-aware pass.
+
+    Tracks ``in_string`` and escape state so that quotes preceded by any
+    number of backslashes are classified correctly (a quote is escaped iff
+    the run of backslashes immediately before it has odd length; consuming
+    the character after every backslash handles this). ``//`` and ``/* */``
+    comments are removed, and commas directly before ``}`` or ``]`` (ignoring
+    intervening whitespace and comments) are dropped.
+    """
     output: list[str] = []
     index = 0
+    length = len(text)
     in_string = False
-    while index < len(text):
+
+    def skip_block_comment(start: int) -> int:
+        end = text.find("*/", start)
+        if end == -1:
+            raise ValueError("Unterminated /* comment in JSONC input")
+        return end + 2
+
+    def trailing_comma_target(start: int) -> int | None:
+        """Return the index of ``}``/``]`` after optional whitespace/comments, else None."""
+        lookahead = start
+        while lookahead < length:
+            char = text[lookahead]
+            if char.isspace():
+                lookahead += 1
+            elif text.startswith("//", lookahead):
+                lookahead += 2
+                while lookahead < length and text[lookahead] not in "\r\n":
+                    lookahead += 1
+            elif text.startswith("/*", lookahead):
+                lookahead = skip_block_comment(lookahead + 2)
+            else:
+                return lookahead if char in "}]" else None
+        return None
+
+    while index < length:
         char = text[index]
         if in_string:
             output.append(char)
-            if char == "\\" and index + 1 < len(text):
-                index += 1
-                output.append(text[index])
-            elif char == '"':
+            if char == "\\":
+                # Consume the escaped character verbatim so \" never ends the
+                # string; consecutive backslashes are handled naturally.
+                if index + 1 < length:
+                    output.append(text[index + 1])
+                    index += 2
+                else:
+                    index += 1
+                continue
+            if char == '"':
                 in_string = False
             index += 1
             continue
@@ -82,42 +125,23 @@ def _strip_jsonc(text: str) -> str:
             in_string = True
             output.append(char)
             index += 1
-        elif char == "/" and index + 1 < len(text) and text[index + 1] in "/*":
-            if text[index + 1] == "/":
-                index += 2
-                while index < len(text) and text[index] not in "\r\n":
-                    index += 1
-            else:
-                index += 2
-                while index + 1 < len(text) and text[index : index + 2] != "*/":
-                    index += 1
-                index = min(index + 2, len(text))
+        elif text.startswith("//", index):
+            index += 2
+            while index < length and text[index] not in "\r\n":
+                index += 1
+        elif text.startswith("/*", index):
+            index = skip_block_comment(index + 2)
+        elif char == "," and trailing_comma_target(index + 1) is not None:
+            index += 1
         else:
             output.append(char)
             index += 1
-
-    text = "".join(output)
-    output.clear()
-    index = 0
-    in_string = False
-    while index < len(text):
-        char = text[index]
-        if char == '"' and (index == 0 or text[index - 1] != "\\"):
-            in_string = not in_string
-        if char == "," and not in_string:
-            lookahead = index + 1
-            while lookahead < len(text) and text[lookahead].isspace():
-                lookahead += 1
-            if lookahead < len(text) and text[lookahead] in "}]":
-                index += 1
-                continue
-        output.append(char)
-        index += 1
     return "".join(output)
 
 
 def loads_jsonc(text: str) -> Any:
     """Parse JSONC text, accepting comments and trailing commas."""
+    text = text.removeprefix("\ufeff")
     return json.loads(_strip_jsonc(text))
 
 
