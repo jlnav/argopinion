@@ -1,37 +1,43 @@
 """Click CLI — `argopinion`, the headless mirror of the NiceGUI dashboard.
 
-README is the spec. Every command below maps to a dashboard button/tab:
+README is the spec. Command overview (maps to dashboard tabs where noted):
 
-    argopinion                       → launch dashboard (http://127.0.0.1:7777)
+    argopinion                       → launch dashboard (http://127.0.0.1:7777) [not implemented yet]
+    argopinion start                 → same as above [not implemented yet]
     argopinion status                → health-check all backends + harnesses
-    argopinion doctor                → diagnose auth / proxy / settings.json issues
+    argopinion doctor                → diagnose auth / proxy / settings.json issues [not implemented yet]
 
     argopinion connect argo|asksage|alcf|all [--cluster]   → Connect tab (Connect All)
-    argopinion proxy start|stop|status                     → Connect tab (LiteLLM toggle, localhost:4000)
+    argopinion secret get PROVIDER   → print stored credentials
+    argopinion proxy start|stop|status                     → LiteLLM toggle [not implemented yet]
 
-    argopinion models list [--sort ...] [--free-only]      → Models tab (catalog table)
-    argopinion models compare ID...                        → Models tab (side-by-side compare)
-    argopinion models check-new                            → Models tab / Sync Center ("N new models available")
+    argopinion models list [--sort ...] [--free-only] [--all] [--include-non-tools] [--refresh]
+                                     → Models tab (catalog table; --refresh forces refresh)
+    argopinion models compare ID...  → Models tab (side-by-side compare)
+    argopinion models check-new      → Models tab / Sync Center ("N new models available")
 
-    argopinion harnesses scan                              → Harnesses tab (Scan for Harnesses)
-    argopinion harnesses check                             → Harnesses tab (Check for Updates, preview diff)
-    argopinion harnesses sync [--dry-run] [--test]         → Harnesses tab (Sync All, +Test After Sync)
+    argopinion harnesses scan        → Harnesses tab (Scan for Harnesses)
+    argopinion harnesses check       → Harnesses tab (Check for Updates, preview diff)
+    argopinion harnesses sync [--dry-run] [--test] [--prune]
+                                     → Harnesses tab (Sync All, +Test After Sync)
     argopinion harnesses swap --harness H --backend B --model M [--cluster C]
-                                                       → Harnesses tab (Active Harness Switcher → Apply)
+                                     → Harnesses tab (Active Harness Switcher → Apply)
+    argopinion harnesses undo        → Harnesses tab (Undo last Sync/Swap)
 
-    argopinion recommend [--role R --task T --budget B]    → Recommend tab (wizard)
-    argopinion recommend chat "..."                        → Recommend tab (Ask AI)
+    argopinion recommend [--role R --task T --budget B]    → Recommend tab (wizard) [not implemented yet]
+    argopinion recommend chat "..."                        → Recommend tab (Ask AI) [not implemented yet]
 
 All commands dispatch into services/* so the UI reuses the same code paths —
-no logic lives here beyond formatting. Commands that are not built yet
-(dashboard, proxy, doctor, recommend) raise NotImplementedError, which the
-root group turns into a friendly "not implemented yet" message (exit code 2).
+no logic lives here beyond formatting. The not-implemented-yet commands raise a
+stub NotImplementedError, which the root group turns into a friendly
+"not implemented yet" message (exit code 2). Any other NotImplementedError
+prints "error: <msg>" and exits 1 instead of crashing with a traceback.
 """
 
 from __future__ import annotations
 
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, NoReturn
 
 import click
@@ -50,19 +56,35 @@ CLUSTERS = ["sophia", "minerva", "tara", "metis"]
 
 # ------------------------------------------------------------ plumbing -----
 
+class _StubNotImplementedError(NotImplementedError):
+    """Raised by built-in stub commands that are documented but not built yet.
+
+    Kept distinct from plain NotImplementedError so the root group can give the
+    stub-only "not implemented yet" treatment (exit 2) while real adapter errors
+    surface as "error: <msg>" with exit 1.
+    """
+
+
 def _not_implemented(ctx: click.Context) -> None:
     click.echo(f"`{ctx.command_path}` is not implemented yet", err=True)
     raise click.exceptions.Exit(2)
 
 
+def _not_implemented_or_fail(ctx: click.Context, exc: NotImplementedError) -> None:
+    if isinstance(exc, _StubNotImplementedError):
+        _not_implemented(ctx)
+    click.echo(f"error: {exc or exc.__class__.__name__}", err=True)
+    raise click.exceptions.Exit(1)
+
+
 class FriendlyCommand(click.Command):
-    """Turns NotImplementedError into a friendly message + exit code 2."""
+    """Stub NotImplementedError → "not implemented yet" (exit 2); other ones → "error: ..." (exit 1)."""
 
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        except NotImplementedError:
-            _not_implemented(ctx)
+        except NotImplementedError as e:
+            _not_implemented_or_fail(ctx, e)
 
 
 class FriendlyGroup(click.Group):
@@ -74,8 +96,8 @@ class FriendlyGroup(click.Group):
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        except NotImplementedError:
-            _not_implemented(ctx)
+        except NotImplementedError as e:
+            _not_implemented_or_fail(ctx, e)
 
 
 def _fail(msg: str, code: int = 1) -> NoReturn:
@@ -102,7 +124,11 @@ def _short(text: str | None, n: int = 70) -> str:
 def _launch(host: str, port: int, reload: bool) -> None:
     from .app import run
 
-    run(host=host, port=port, reload=reload)
+    try:
+        run(host=host, port=port, reload=reload)
+    except NotImplementedError:
+        # The dashboard itself is a documented stub (app.py raises bare NotImplementedError).
+        raise _StubNotImplementedError from None
 
 
 @click.group(cls=FriendlyGroup, invoke_without_command=True)
@@ -151,7 +177,7 @@ def status():
 @cli.command()
 def doctor():
     """Diagnose: provider auth, proxy liveness, harness config parse errors, stale cache."""
-    raise NotImplementedError  # → services.doctor.run_checks()
+    raise _StubNotImplementedError  # → services.doctor.run_checks()
 
 
 # ---------------------------------------------------------------- connect ---
@@ -311,7 +337,7 @@ def connect_all(cluster: str | None):
 
 @cli.group(hidden=True)
 def secret():
-    """Internal helpers (used by Claude Code's apiKeyHelper)."""
+    """print stored credentials"""
 
 
 @secret.command("get")
@@ -333,26 +359,38 @@ def proxy():
 @proxy.command("start")
 def proxy_start():
     """Start the LiteLLM sidecar on localhost:4000 (config generated from connected backends)."""
-    raise NotImplementedError  # → services.proxy.start()
+    raise _StubNotImplementedError  # → services.proxy.start()
 
 
 @proxy.command("stop")
 def proxy_stop():
     """Stop the LiteLLM sidecar."""
-    raise NotImplementedError  # → services.proxy.stop()
+    raise _StubNotImplementedError  # → services.proxy.stop()
 
 
 @proxy.command("status")
 def proxy_status():
     """Is the proxy up? Which models does it route? Last port/health probe."""
-    raise NotImplementedError  # → services.proxy.status()
+    raise _StubNotImplementedError  # → services.proxy.status()
 
 
 # ------------------------------------------------------------------ models --
 
+def _catalog_stale(catalog: Any) -> bool:
+    """True when the cached catalog is missing, empty, or older than CATALOG_TTL_SECONDS."""
+    if not catalog.all_models():
+        return True
+    refreshed = catalog.refreshed_at
+    if refreshed is None:
+        return True
+    if refreshed.tzinfo is None:
+        refreshed = refreshed.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - refreshed).total_seconds() >= config.CATALOG_TTL_SECONDS
+
+
 def _catalog(refresh: bool = False):
     catalog = discovery.get_cached_catalog()
-    if refresh or not catalog.all_models():
+    if refresh or _catalog_stale(catalog):
         catalog, _ = discovery.refresh_all(force=refresh)
     return catalog
 
@@ -447,20 +485,29 @@ def models():
               help="README catalog sorts: newest | strongest | cheapest | most-expensive.")
 @click.option("--free-only", is_flag=True, help="Restrict to free-tier models (AskSage/ALCF).")
 @click.option("--backend", type=click.Choice(BACKENDS), default=None, help="Only this backend.")
-@click.option("--all", "show_all", is_flag=True, help="Include models without tool support (hidden by default).")
+@click.option("--all", "show_all", is_flag=True,
+              help="Include non-recommended tools-capable models (hidden by default).")
+@click.option("--include-non-tools", is_flag=True,
+              help="Include non-tool-capable models; meaningful with --all.")
 @click.option("--refresh", is_flag=True, help="Force a live refresh before listing.")
-def models_list(sort: str, free_only: bool, backend: str | None, show_all: bool, refresh: bool):
+def models_list(sort: str, free_only: bool, backend: str | None, show_all: bool,
+                include_non_tools: bool, refresh: bool):
     """Print the aggregated catalog (cached 15 min; use `models check-new` to refresh)."""
     catalog = _catalog(refresh)
     items = catalog.all_models()
     if not show_all:
+        items = [m for m in items if m.recommended]
+    if not include_non_tools:
         items = [m for m in items if m.supports_tools]
     if free_only:
         items = [m for m in items if m.is_free]
     if backend:
         items = [m for m in items if _backend_of(m) == backend]
     if not items:
-        click.echo("No models found. Run `argopinion connect all` or `argopinion models list --refresh`.")
+        if catalog.all_models():
+            click.echo("No models match the current filters; try --all --include-non-tools")
+        else:
+            click.echo("No models found. Run `argopinion connect all` or `argopinion models list --refresh`.")
         return
     click.echo(_table(_HEADERS, [_row(m) for m in _sort_models(items, sort)]))
 
@@ -517,7 +564,7 @@ def models_check_new():
 
 @cli.group()
 def harnesses():
-    """Harnesses tab — detect, preview, sync Claude Code / opencode configs."""
+    """Harnesses tab — detect, preview, sync Claude Code / opencode / maki configs."""
 
 
 @harnesses.command("scan")
@@ -564,15 +611,21 @@ def _print_plan(plan: propagate.PropagationPlan) -> None:
             click.echo(f"  ⚠ {w}")
 
 
-def _print_tests(names: list[str]) -> None:
+def _print_tests(names: list[str]) -> list[str]:
+    """Run test_call for each name; return the list of names that failed."""
+    failed: list[str] = []
     for name in names:
         try:
             res = hreg.get_adapter(name).test_call()
         except Exception as e:  # noqa: BLE001
-            click.echo(f"✗ {name}: test failed: {_short(str(e))}")
+            click.echo(f"✗ {name}: test failed: {_short(str(e))}", err=True)
+            failed.append(name)
             continue
         lat = f" {res.latency_ms:.0f}ms" if res.latency_ms is not None else ""
         click.echo(f"{'✓' if res.ok else '✗'} {name}{lat}  {_short(res.detail)}")
+        if not res.ok:
+            failed.append(name)
+    return failed
 
 
 def _print_results(results: list[Any]) -> list[str]:
@@ -624,6 +677,8 @@ def harnesses_sync(dry_run: bool, run_test: bool, prune: bool, yes: bool):
         return
     plan = propagate.build_plan(names, catalog=_catalog(), prune=prune, dry_run=dry_run)
     _print_plan(plan)
+    if any(item.error for item in plan.items):
+        raise click.exceptions.Exit(1)
     if not plan.has_changes:
         click.echo("Everything up to date.")
         return
@@ -633,9 +688,13 @@ def harnesses_sync(dry_run: bool, run_test: bool, prune: bool, yes: bool):
     if not yes and not click.confirm("Apply these changes?", default=True):
         click.echo("Aborted; nothing written.")
         return
-    synced = _print_results(propagate.apply(plan))
-    if run_test:
-        _print_tests(synced)
+    results = propagate.apply(plan)
+    synced = _print_results(results)
+    failed = any(res.error for res in results)
+    if run_test and _print_tests(synced):
+        failed = True
+    if failed:
+        raise click.exceptions.Exit(1)
 
 
 @harnesses.command("swap")
@@ -660,19 +719,25 @@ def harnesses_swap(harness: str, backend: str, model_id: str, cluster: str | Non
     if item.error:
         _fail(f"{harness}: {item.error}")
     _print_plan(plan)
+    apply_failed = False
     if not item.diff:
         click.echo(f"{harness} already points at {model_id}.")
     elif not yes and not click.confirm("Apply this change?", default=True):
         click.echo("Aborted; nothing written.")
         return
     else:
-        _print_results(propagate.apply(plan))
-    registry = hreg.load_registry()
-    if hreg.registry_entry(registry, harness) is None:
-        hreg.upsert_entry(registry, harness, enabled=True, config_paths=item.adapter.config_paths)
-        hreg.save_registry(registry)
-    if run_test:
-        _print_tests([harness])
+        results = propagate.apply(plan)
+        _print_results(results)
+        apply_failed = any(res.error for res in results)
+    if not apply_failed:
+        registry = hreg.load_registry()
+        if hreg.registry_entry(registry, harness) is None:
+            hreg.upsert_entry(registry, harness, enabled=True, config_paths=item.adapter.config_paths)
+            hreg.save_registry(registry)
+    if run_test and _print_tests([harness]):
+        raise click.exceptions.Exit(1)
+    if apply_failed:
+        raise click.exceptions.Exit(1)
 
 
 @harnesses.command("undo")
@@ -686,8 +751,15 @@ def harnesses_undo(yes: bool):
     if not yes and not click.confirm(f"Restore previous config for {', '.join(batch)}?", default=True):
         click.echo("Aborted.")
         return
+    failures = 0
     for name, path, message in propagate.undo_last_sync():
-        click.echo(f"{'✓' if path else '✗'} {name}: {message}")
+        if path:
+            click.echo(f"✓ {name}: {message}")
+        else:
+            failures += 1
+            click.echo(f"✗ {name}: {message}", err=True)
+    if failures:
+        raise click.exceptions.Exit(1)
 
 
 # --------------------------------------------------------------- recommend --
@@ -701,14 +773,14 @@ def recommend(ctx: click.Context, role: str | None, task: str | None, budget: st
     """Recommend tab — wizard: role + task + budget → ranked picks with cost/benefit rationale."""
     if ctx.invoked_subcommand is None:
         # README flow: wizard → ranked recommendations
-        raise NotImplementedError  # → services.recommend.recommend(...)
+        raise _StubNotImplementedError  # → services.recommend.recommend(...)
 
 
 @recommend.command("chat")
 @click.argument("question", nargs=-1, required=True)
 def recommend_chat(question: tuple[str, ...]):
     """Ask AI — free-form recommendation grounded in the live catalog + Artificial Analysis data."""
-    raise NotImplementedError  # → services.recommend.chat(" ".join(question))
+    raise _StubNotImplementedError  # → services.recommend.chat(" ".join(question))
 
 
 if __name__ == "__main__":

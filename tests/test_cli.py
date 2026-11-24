@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -25,14 +25,14 @@ def runner():
 def catalog():
     models = [
         ModelInfo(id="gpt-4o", display_name="GPT-4o", provider="argo", context_length=128000,
-                  supports_tools=True, price_input_per_mtok=2.5, price_output_per_mtok=10.0, aa_score=60,
+                  supports_tools=True, recommended=True, price_input_per_mtok=2.5, price_output_per_mtok=10.0, aa_score=60,
                   created=datetime(2024, 5, 13)),
-        ModelInfo(id="claudeopus4", display_name="Opus", provider="argo", supports_tools=True,
+        ModelInfo(id="claudeopus4", display_name="Opus", provider="argo", supports_tools=True, recommended=True,
                   price_input_per_mtok=15.0, price_output_per_mtok=75.0, aa_score=70, metadata={"anthropic_ok": True}),
         ModelInfo(id="gpt-oss-120b", display_name="GPT OSS", provider="alcf", cluster="sophia",
-                  supports_tools=True, context_length=131072, is_free=True, created=datetime(2025, 8, 5),
+                  supports_tools=True, recommended=True, context_length=131072, is_free=True, created=datetime(2025, 8, 5),
                   metadata={"anthropic_ok": True}),
-        ModelInfo(id="llama-8b", display_name="Llama", provider="alcf", cluster="metis", is_free=True),
+        ModelInfo(id="llama-8b", display_name="Llama", provider="alcf", cluster="metis", is_free=True, recommended=False),
     ]
     return Catalog(providers={
         "argo": ProviderCatalog(models=models[:2]),
@@ -42,6 +42,7 @@ def catalog():
 
 @pytest.fixture
 def cached(monkeypatch, catalog):
+    catalog.refreshed_at = datetime.now(UTC)  # fresh cache: no network refresh expected
     monkeypatch.setattr(cli_mod.discovery, "get_cached_catalog", lambda: catalog)
 
     def no_refresh(**kw):
@@ -79,7 +80,7 @@ def test_models_list_sorts(runner, cached):
     res = runner.invoke(cli, ["models", "list", "--sort", "newest"])
     assert _model_order(res.output)[:2] == ["gpt-oss-120b", "gpt-4o"]
 
-    res = runner.invoke(cli, ["models", "list", "--sort", "cheapest", "--all"])
+    res = runner.invoke(cli, ["models", "list", "--sort", "cheapest", "--all", "--include-non-tools"])
     order = _model_order(res.output)
     assert order.index("gpt-4o") > order.index("llama-8b")
     assert order[-1] == "claudeopus4"
@@ -89,7 +90,7 @@ def test_models_list_sorts(runner, cached):
 
 
 def test_models_list_free_only_and_backend(runner, cached):
-    res = runner.invoke(cli, ["models", "list", "--free-only", "--all"])
+    res = runner.invoke(cli, ["models", "list", "--free-only", "--all", "--include-non-tools"])
     assert sorted(_model_order(res.output)) == ["gpt-oss-120b", "llama-8b"]
     assert "free" in res.output
     res = runner.invoke(cli, ["models", "list", "--backend", "argo"])
@@ -100,8 +101,23 @@ def test_models_list_hides_non_tool_models_by_default(runner, cached):
     res = runner.invoke(cli, ["models", "list"])
     assert "llama-8b" not in res.output
     assert "gpt-4o" in res.output
-    res = runner.invoke(cli, ["models", "list", "--all"])
+    res = runner.invoke(cli, ["models", "list", "--include-non-tools"])
+    assert "llama-8b" not in res.output
+    res = runner.invoke(cli, ["models", "list", "--all", "--include-non-tools"])
     assert "llama-8b" in res.output
+
+
+def test_models_list_hides_non_recommended_by_default(runner, cached, catalog):
+    catalog.providers["alcf"].models.append(
+        ModelInfo(id="not-rec", display_name="NotRec", provider="alcf", supports_tools=True, recommended=False)
+    )
+    res = runner.invoke(cli, ["models", "list"])
+    assert "not-rec" not in res.output
+    res = runner.invoke(cli, ["models", "list", "--all"])
+    assert "not-rec" in res.output
+    assert "llama-8b" not in res.output
+    res = runner.invoke(cli, ["models", "list", "--all", "--include-non-tools"])
+    assert "llama-8b" in res.output and "not-rec" in res.output
 
 
 def test_models_compare(runner, cached):
@@ -195,3 +211,237 @@ def test_not_implemented_friendly(runner):
     for args in (["doctor"], [], ["recommend"]):
         res = runner.invoke(cli, args)
         assert res.exit_code == 2 and "not implemented yet" in res.output, args
+
+
+# ------------------------------------------------------------ TTL / caching
+
+def _spy_refresh(monkeypatch, catalog, spy):
+    def fake_refresh(**kw):
+        spy["calls"].append(kw)
+        catalog.refreshed_at = datetime.now(UTC)
+        return catalog, None
+
+    monkeypatch.setattr(cli_mod.discovery, "get_cached_catalog", lambda: catalog)
+    monkeypatch.setattr(cli_mod.discovery, "refresh_all", fake_refresh)
+
+
+def test_models_list_uses_fresh_cache_without_refresh(runner, monkeypatch, catalog):
+    catalog.refreshed_at = datetime.now(UTC)
+    spy = {"calls": []}
+    _spy_refresh(monkeypatch, catalog, spy)
+    res = runner.invoke(cli, ["models", "list"])
+    assert res.exit_code == 0, res.output
+    assert spy["calls"] == []
+
+
+def test_models_list_refreshes_stale_cache(runner, monkeypatch, catalog):
+    catalog.refreshed_at = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=16)
+    spy = {"calls": []}
+    _spy_refresh(monkeypatch, catalog, spy)
+    res = runner.invoke(cli, ["models", "list"])
+    assert res.exit_code == 0, res.output
+    assert spy["calls"] == [{"force": False}]
+
+
+def test_models_list_refreshes_when_cache_never_refreshed(runner, monkeypatch, catalog):
+    catalog.refreshed_at = None
+    spy = {"calls": []}
+    _spy_refresh(monkeypatch, catalog, spy)
+    res = runner.invoke(cli, ["models", "list"])
+    assert res.exit_code == 0, res.output
+    assert spy["calls"] == [{"force": False}]
+
+
+def test_models_list_refresh_flag_forces_refresh(runner, monkeypatch, catalog):
+    catalog.refreshed_at = datetime.now(UTC)
+    spy = {"calls": []}
+    _spy_refresh(monkeypatch, catalog, spy)
+    res = runner.invoke(cli, ["models", "list", "--refresh"])
+    assert res.exit_code == 0, res.output
+    assert spy["calls"] == [{"force": True}]
+
+
+def test_models_compare_uses_ttl_cache(runner, monkeypatch, catalog):
+    catalog.refreshed_at = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=16)
+    spy = {"calls": []}
+    _spy_refresh(monkeypatch, catalog, spy)
+    res = runner.invoke(cli, ["models", "compare", "gpt-4o"])
+    assert res.exit_code == 0, res.output
+    assert spy["calls"] == [{"force": False}]
+
+
+# ------------------------------------------------------- exit codes (sync)
+
+def _error_plan(name="claude-code", error="boom"):
+    from argopinion.services.propagate import HarnessPlan, PropagationPlan
+
+    return PropagationPlan(items=[HarnessPlan(name=name, adapter=None, error=error)])
+
+
+def _diff_plan(name="claude-code", diff="--- a\n+++ b\n"):
+    from argopinion.services.propagate import HarnessPlan, PropagationPlan
+
+    return PropagationPlan(items=[HarnessPlan(name=name, adapter=object(), diff=diff)])
+
+
+def _enable(monkeypatch, names):
+    monkeypatch.setattr(cli_mod.propagate, "enabled_harnesses", lambda: list(names))
+
+
+def test_sync_plan_error_exits_1(runner, monkeypatch, cached):
+    _enable(monkeypatch, ["claude-code"])
+    monkeypatch.setattr(cli_mod.propagate, "build_plan", lambda *a, **kw: _error_plan())
+    res = runner.invoke(cli, ["harnesses", "sync", "--yes"])
+    assert res.exit_code == 1
+    assert "boom" in res.output
+
+
+def test_sync_plan_error_exits_1_even_on_dry_run(runner, monkeypatch, cached):
+    _enable(monkeypatch, ["claude-code"])
+    monkeypatch.setattr(cli_mod.propagate, "build_plan", lambda *a, **kw: _error_plan())
+    res = runner.invoke(cli, ["harnesses", "sync", "--dry-run"])
+    assert res.exit_code == 1
+
+
+def test_sync_apply_error_exits_1(runner, monkeypatch, cached):
+    from argopinion.harnesses.base import SyncResult
+
+    _enable(monkeypatch, ["claude-code"])
+    monkeypatch.setattr(cli_mod.propagate, "build_plan", lambda *a, **kw: _diff_plan())
+    monkeypatch.setattr(cli_mod.propagate, "apply",
+                        lambda plan: [SyncResult("claude-code", updated=False, error="disk full")])
+    res = runner.invoke(cli, ["harnesses", "sync", "--yes"])
+    assert res.exit_code == 1
+    assert "disk full" in res.output
+
+
+def test_sync_test_failure_exits_1(runner, monkeypatch, cached):
+    from argopinion.harnesses.base import SyncResult, TestResult
+
+    class _Adapter:
+        def test_call(self):
+            return TestResult("claude-code", ok=False, detail="nope")
+
+    _enable(monkeypatch, ["claude-code"])
+    monkeypatch.setattr(cli_mod.propagate, "build_plan", lambda *a, **kw: _diff_plan())
+    monkeypatch.setattr(cli_mod.propagate, "apply",
+                        lambda plan: [SyncResult("claude-code", updated=True, written_path=Path("~/.claude/settings.json").expanduser())])
+    monkeypatch.setattr(cli_mod.hreg, "get_adapter", lambda name: _Adapter())
+    res = runner.invoke(cli, ["harnesses", "sync", "--yes", "--test"])
+    assert res.exit_code == 1
+    assert "✗" in res.output
+
+
+def test_sync_test_success_exits_0(runner, monkeypatch, cached):
+    from argopinion.harnesses.base import SyncResult, TestResult
+
+    class _Adapter:
+        def test_call(self):
+            return TestResult("claude-code", ok=True, latency_ms=12.0, detail="pong")
+
+    _enable(monkeypatch, ["claude-code"])
+    monkeypatch.setattr(cli_mod.propagate, "build_plan", lambda *a, **kw: _diff_plan())
+    monkeypatch.setattr(cli_mod.propagate, "apply",
+                        lambda plan: [SyncResult("claude-code", updated=True, written_path=Path("~/.claude/settings.json").expanduser())])
+    monkeypatch.setattr(cli_mod.hreg, "get_adapter", lambda name: _Adapter())
+    res = runner.invoke(cli, ["harnesses", "sync", "--yes", "--test"])
+    assert res.exit_code == 0, res.output
+
+
+# ---------------------------------------------------- exit codes (swap/undo)
+
+def test_swap_apply_error_exits_1(runner, monkeypatch, cached):
+    from argopinion.harnesses.base import SyncResult
+
+    monkeypatch.setattr(cli_mod.propagate, "build_plan", lambda *a, **kw: _diff_plan())
+    monkeypatch.setattr(cli_mod.propagate, "apply",
+                        lambda plan: [SyncResult("claude-code", updated=False, error="read-only fs")])
+    res = runner.invoke(cli, ["harnesses", "swap", "--harness", "claude-code", "--backend", "argo",
+                              "--model", "gpt-4o", "--yes"])
+    assert res.exit_code == 1
+    assert "read-only fs" in res.output
+
+
+def test_swap_test_failure_exits_1(runner, monkeypatch, cached):
+    from argopinion.harnesses.base import SyncResult, TestResult
+
+    class _Adapter:
+        def test_call(self):
+            return TestResult("claude-code", ok=False, detail="nope")
+
+    monkeypatch.setattr(cli_mod.propagate, "build_plan", lambda *a, **kw: _diff_plan())
+    monkeypatch.setattr(cli_mod.propagate, "apply",
+                        lambda plan: [SyncResult("claude-code", updated=True)])
+    monkeypatch.setattr(cli_mod.hreg, "get_adapter", lambda name: _Adapter())
+    res = runner.invoke(cli, ["harnesses", "swap", "--harness", "claude-code", "--backend", "argo",
+                              "--model", "gpt-4o", "--yes", "--test"])
+    assert res.exit_code == 1
+
+
+def test_undo_failure_exits_1(runner, monkeypatch):
+    monkeypatch.setattr(cli_mod.hreg, "load_registry", lambda: {"last_sync_batch": ["claude-code"]})
+    monkeypatch.setattr(cli_mod.propagate, "undo_last_sync",
+                        lambda: [("claude-code", None, "backup /tmp/x is missing; nothing restored")])
+    res = runner.invoke(cli, ["harnesses", "undo", "--yes"])
+    assert res.exit_code == 1
+    assert "backup" in res.output
+
+
+def test_undo_success_exits_0(runner, monkeypatch, tmp_path):
+    monkeypatch.setattr(cli_mod.hreg, "load_registry", lambda: {"last_sync_batch": ["claude-code"]})
+    monkeypatch.setattr(cli_mod.propagate, "undo_last_sync",
+                        lambda: [("claude-code", tmp_path / "settings.json", "restored")])
+    res = runner.invoke(cli, ["harnesses", "undo", "--yes"])
+    assert res.exit_code == 0
+
+
+# ------------------------------------------------------------ help & errors
+
+def test_harnesses_help_mentions_maki(runner):
+    res = runner.invoke(cli, ["harnesses", "--help"])
+    assert res.exit_code == 0
+    assert "maki" in res.output
+
+
+def test_secret_help_text(runner):
+    res = runner.invoke(cli, ["secret", "--help"])
+    assert "print stored credentials" in res.output
+
+
+def test_models_list_help_texts(runner):
+    res = runner.invoke(cli, ["models", "list", "--help"])
+    flat = " ".join(res.output.split())  # click wraps long help texts
+    assert "non-recommended tools-capable models" in flat
+    assert "meaningful with --all" in flat
+
+
+def test_models_list_empty_filtered_message(runner, monkeypatch, catalog):
+    # Catalog has models, but none recommended → filters empty the list.
+    for m in catalog.all_models():
+        m.recommended = False
+    catalog.refreshed_at = datetime.now(UTC)
+    monkeypatch.setattr(cli_mod.discovery, "get_cached_catalog", lambda: catalog)
+    res = runner.invoke(cli, ["models", "list"])
+    assert res.exit_code == 0, res.output
+    assert "No models match the current filters" in res.output
+    assert "--all --include-non-tools" in res.output
+
+
+def test_models_list_empty_catalog_message(runner, monkeypatch):
+    empty = Catalog()
+    monkeypatch.setattr(cli_mod.discovery, "get_cached_catalog", lambda: empty)
+    monkeypatch.setattr(cli_mod.discovery, "refresh_all", lambda **kw: (empty, None))
+    res = runner.invoke(cli, ["models", "list"])
+    assert res.exit_code == 0, res.output
+    assert "connect all" in res.output
+
+
+def test_real_not_implemented_error_exits_1(runner, monkeypatch):
+    def boom():
+        raise NotImplementedError("adapter exploded")
+
+    monkeypatch.setattr(cli_mod.discovery, "status_all", boom)
+    res = runner.invoke(cli, ["status"])
+    assert res.exit_code == 1
+    assert "error: adapter exploded" in res.output
+    assert "Traceback" not in res.output
