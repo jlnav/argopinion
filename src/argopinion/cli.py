@@ -606,7 +606,7 @@ def _print_plan(plan: propagate.PropagationPlan) -> None:
         else:
             click.echo(f"✓ {item.name}: up to date")
         for mid in item.removed:
-            click.echo(f"  ⚠ {item.name}: {mid} no longer offered by its backend (--prune removes it)")
+            click.echo(f"  ⚠ {item.name}: {mid} is outside the sync set (use --prune for missing models or --prune-nonrecommended for non-recommended/non-tool models)")
         for w in item.warnings:
             click.echo(f"  ⚠ {w}")
 
@@ -667,15 +667,16 @@ def harnesses_check():
 @harnesses.command("sync")
 @click.option("--dry-run", is_flag=True, help="Print unified diff without writing.")
 @click.option("--test", "run_test", is_flag=True, help="After syncing, test-call each updated harness.")
-@click.option("--prune", is_flag=True, help="Remove models no longer offered by their backend (opencode).")
+@click.option("--prune", is_flag=True, help="Remove models no longer offered by their backend (opencode/maki).")
+@click.option("--prune-nonrecommended", is_flag=True, help="Remove managed models that are not recommended and tool-capable (opencode/maki).")
 @click.option("--yes", "-y", is_flag=True, help="Do not ask for confirmation.")
-def harnesses_sync(dry_run: bool, run_test: bool, prune: bool, yes: bool):
+def harnesses_sync(dry_run: bool, run_test: bool, prune: bool, prune_nonrecommended: bool, yes: bool):
     """Sync all opted-in harnesses to latest models. Atomic writes + .bak backups. --test per README."""
     names = propagate.enabled_harnesses()
     if not names:
         click.echo("No enabled harnesses. Run `argopinion harnesses scan`.")
         return
-    plan = propagate.build_plan(names, catalog=_catalog(), prune=prune, dry_run=dry_run)
+    plan = propagate.build_plan(names, catalog=_catalog(), prune=prune, prune_nonrecommended=prune_nonrecommended, dry_run=dry_run)
     _print_plan(plan)
     if any(item.error for item in plan.items):
         raise click.exceptions.Exit(1)

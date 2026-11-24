@@ -123,7 +123,7 @@ The app keeps a log of every harness/config path it manages (`~/.argopinion/harn
 |---|---|
 | **Scan for Harnesses** | Finds local harness configs; let user check/uncheck which to manage |
 | **Check for Updates** | Curls each backend first, shows diff: `+ gpt-4.1 · ~ claude-3.5-new · - retired-model` *before* writing |
-| **Sync All** | Updates all managed `settings.json` to latest models. Shows preview diff → confirm → write |
+| **Sync All** | Adds the latest recommended, tool-capable models to managed configs. Shows preview diff → confirm → write |
 | **Test After Sync** | Auto-runs a tiny test prompt against each updated harness/backend, shows `✓ pass / ✗ fail` with logs |
 
 Non-destructive by default: backups to `settings.json.bak.<timestamp>` + **Undo Last Sync**.
@@ -133,10 +133,13 @@ CLI mirror:
 argopinion harnesses scan
 argopinion harnesses check          # preview new/retired models
 argopinion harnesses sync --dry-run
-argopinion harnesses sync --test    # sync + test-call each
+argopinion harnesses sync --test                      # sync + test-call each
+argopinion harnesses sync --prune-nonrecommended      # remove managed models that are not recommended/tool-capable
 argopinion harnesses swap --harness claude-code --backend alcf --cluster sophia --model gpt-oss-120b
 argopinion harnesses undo           # restore previous config from the last sync/swap's backups
 ```
+
+Sync only adds models that are both recommended and tool-capable by default, so managed configs stay small. Existing models are left alone; `--prune-nonrecommended` removes managed entries that fall out of that set (opencode and maki).
 
 > Claude Code swaps are only allowed to models that are tool-calling and Anthropic-`/v1/messages`-compatible (`anthropic_ok` in the catalog) — e.g. `gpt-oss-120b` on ALCF Sophia. Anything else is refused unless you pass `--force`.
 

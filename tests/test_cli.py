@@ -445,3 +445,17 @@ def test_real_not_implemented_error_exits_1(runner, monkeypatch):
     assert res.exit_code == 1
     assert "error: adapter exploded" in res.output
     assert "Traceback" not in res.output
+
+
+def test_sync_passes_prune_nonrecommended_flag(runner, monkeypatch, cached):
+    seen = {}
+
+    def fake_build_plan(*args, **kwargs):
+        seen.update(kwargs)
+        return _error_plan(error="stop early")
+
+    monkeypatch.setattr(cli_mod.propagate, "build_plan", fake_build_plan)
+    _enable(monkeypatch, ["claude-code"])
+    res = runner.invoke(cli, ["harnesses", "sync", "--prune-nonrecommended", "--yes"])
+    assert res.exit_code == 1
+    assert seen["prune_nonrecommended"] is True

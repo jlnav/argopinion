@@ -16,19 +16,19 @@ FIXTURE = Path(__file__).parent / "fixtures" / "opencode" / "opencode.jsonc"
 
 def _catalog(asksage: bool = False) -> Catalog:
     argo = [
-        ModelInfo("gpt6luna", "GPT-6-luna", "argo", supports_vision=True),
-        ModelInfo("gpt-new", "GPT New", "argo", supports_vision=True),
+        ModelInfo("gpt6luna", "GPT-6-luna", "argo", supports_vision=True, supports_tools=True, recommended=True),
+        ModelInfo("gpt-new", "GPT New", "argo", supports_vision=True, supports_tools=True, recommended=True),
     ]
     alcf = [
-        ModelInfo("meta-llama/Llama-3.3-70B-Instruct", "Llama", "alcf", cluster="sophia"),
-        ModelInfo("Qwen/Qwen3-32B", "Qwen3 32B", "alcf", cluster="sophia"),
-        ModelInfo("tara-model", "Tara Model", "alcf", cluster="tara"),
+        ModelInfo("meta-llama/Llama-3.3-70B-Instruct", "Llama", "alcf", cluster="sophia", supports_tools=True, recommended=True),
+        ModelInfo("Qwen/Qwen3-32B", "Qwen3 32B", "alcf", cluster="sophia", supports_tools=True, recommended=True),
+        ModelInfo("tara-model", "Tara Model", "alcf", cluster="tara", supports_tools=True, recommended=True),
     ]
     providers = {"argo": ProviderCatalog(models=argo), "alcf": ProviderCatalog(models=alcf)}
     if asksage:
         providers["asksage"] = ProviderCatalog(models=[
-            ModelInfo("claude-x", "Claude X", "asksage", metadata={"protocols": ["anthropic"]}),
-            ModelInfo("gpt-x", "GPT X", "asksage", metadata={"protocols": ["anthropic", "openai"]}),
+            ModelInfo("claude-x", "Claude X", "asksage", supports_tools=True, recommended=True, metadata={"protocols": ["anthropic"]}),
+            ModelInfo("gpt-x", "GPT X", "asksage", supports_tools=True, recommended=True, metadata={"protocols": ["anthropic", "openai"]}),
         ])
     return Catalog(providers=providers)
 
@@ -191,3 +191,27 @@ def test_plural_providers_key_preserved_on_swap(cfg):
     assert "providers" in out and "provider" not in out
     assert "tara-model" in out["providers"]["alcf-inference-tara"]["models"]
     assert out["model"] == "alcf-inference-tara/tara-model"
+
+
+def test_sync_adds_only_recommended_tool_models(cfg):
+    cat = _catalog()
+    cat.providers["argo"].models[0].recommended = False  # gpt6luna already present
+    cat.providers["argo"].models[1].supports_tools = False  # gpt-new should not be added
+    OpenCodeHarness().sync(None, cat)
+    out = json.loads(cfg.read_text())["providers"]
+    assert set(out["argo"]["models"]) == {"gpt6luna", "gpt-old"}
+
+
+def test_sync_nonrecommended_prune_opt_in(cfg):
+    cat = _catalog()
+    cat.providers["argo"].models[0].recommended = False
+    h = OpenCodeHarness()
+    h.sync(None, cat)
+    assert "gpt6luna" in json.loads(cfg.read_text())["providers"]["argo"]["models"]
+    assert "not recommended" in " ".join(h.check_warnings(cat))
+
+    h = OpenCodeHarness(prune_nonrecommended=True)
+    h.sync(None, cat)
+    out = json.loads(cfg.read_text())["providers"]
+    assert "gpt6luna" not in out["argo"]["models"]
+    assert "gpt-new" in out["argo"]["models"]

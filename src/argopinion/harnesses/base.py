@@ -50,6 +50,11 @@ _SECRET_ASSIGN_RE = re.compile(
 )
 
 
+def is_syncable_model(m: ModelInfo) -> bool:
+    """Return True for models eligible for automatic harness syncing."""
+    return bool(m.recommended and m.supports_tools)
+
+
 def redact_diff(text: str) -> str:
     """Mask values of assignment-style secret lines in a unified diff.
 
@@ -74,6 +79,7 @@ def redact_diff(text: str) -> str:
 
 if TYPE_CHECKING:
     from ..data.catalog import Catalog
+    from ..providers.base import ModelInfo
 
 
 @dataclass

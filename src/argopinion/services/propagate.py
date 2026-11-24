@@ -79,10 +79,10 @@ def _adapter_class(name: str) -> type:
     raise KeyError(f"unknown harness {name!r}; known: {', '.join(harness_registry.adapter_names())}")
 
 
-def _make_adapter(name: str, *, prune: bool, force: bool) -> Any:
+def _make_adapter(name: str, *, prune: bool, force: bool, prune_nonrecommended: bool = False) -> Any:
     cls = _adapter_class(name)
     if name in ("opencode", "maki"):
-        return cls(prune=prune, force=force)
+        return cls(prune=prune, force=force, prune_nonrecommended=prune_nonrecommended)
     if name == "claude-code":
         return cls(force=force)
     return cls()
@@ -127,6 +127,7 @@ def build_plan(
     catalog: Catalog | None = None,
     prune: bool = False,
     force: bool = False,
+    prune_nonrecommended: bool = False,
     dry_run: bool = False,
 ) -> PropagationPlan:
     """Per-harness diff preview. ``selected=None`` ⇒ every registry entry with ``enabled=True``."""
@@ -140,7 +141,7 @@ def build_plan(
         item = HarnessPlan(name=name, adapter=None, selection=sel)
         items.append(item)
         try:
-            item.adapter = _make_adapter(name, prune=prune, force=force)
+            item.adapter = _make_adapter(name, prune=prune, force=force, prune_nonrecommended=prune_nonrecommended)
         except Exception as exc:  # noqa: BLE001
             item.error = _err(exc)
             continue

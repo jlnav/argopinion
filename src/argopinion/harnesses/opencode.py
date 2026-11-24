@@ -8,9 +8,11 @@ Provider blocks are keyed by ``Endpoint.opencode_id`` (``argo``, ``alcf-inferenc
 is never touched. The top-level provider map is ``providers`` in some real files and
 ``provider`` in the upstream docs: whichever exists is used (default ``provider``).
 
-- ``render(None)`` (sync): add catalog models missing from managed provider blocks that
-  are already present; existing entries are left untouched; models no longer in the
-  catalog are recorded in ``last_removed`` and only deleted when ``prune=True``.
+- ``render(None)`` (sync): add recommended, tool-capable catalog models missing from
+  managed provider blocks that are already present; existing entries are left untouched;
+  models no longer in the catalog are recorded in ``last_removed`` and deleted with
+  ``prune=True``; managed entries known but not sync-eligible are deleted with
+  ``prune_nonrecommended=True``.
 - ``render(sel)`` (swap): ensure the provider block + model entry exist, then set the
   top-level ``model = "<provider-id>/<model>"``. Secrets are never inlined (``{env:VAR}``);
   Argo's "token" is the ANL username, as in the user's existing config.
@@ -24,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
 from ..utils.fs import loads_jsonc
-from .base import IncompatibleSelection, JsonHarnessBase, Selection, TestResult
+from .base import IncompatibleSelection, JsonHarnessBase, Selection, TestResult, is_syncable_model
 
 if TYPE_CHECKING:
     from ..data.catalog import Catalog
@@ -92,9 +94,10 @@ class OpenCodeHarness(JsonHarnessBase):
     name = "opencode"
     binary = "opencode"
 
-    def __init__(self, prune: bool = False, force: bool = False) -> None:
+    def __init__(self, prune: bool = False, force: bool = False, prune_nonrecommended: bool = False) -> None:
         self.prune = prune
         self.force = force
+        self.prune_nonrecommended = prune_nonrecommended
         self.last_removed: list[str] = []
 
     @property
@@ -179,18 +182,25 @@ class OpenCodeHarness(JsonHarnessBase):
                 block = providers.get(ep.opencode_id)
                 if not isinstance(block, dict):
                     continue
-                cat = {m.id: m for m in models if _belongs(m, ep)}
-                if not cat:
+                matching = [m for m in models if _belongs(m, ep)]
+                if not matching:
                     continue  # provider offline / unauthenticated: don't treat all as removed
+                cat = {m.id: m for m in matching}
+                syncable = {m.id for m in matching if is_syncable_model(m)}
                 existing = block.get("models")
                 if not isinstance(existing, dict):
                     existing = {}
                 for mid, m in cat.items():
-                    if mid not in existing:
+                    if mid in syncable and mid not in existing:
                         existing[mid] = _model_entry(m, mid)
-                for mid in [k for k in existing if k not in cat]:
-                    self.last_removed.append(f"{ep.opencode_id}/{mid}")
-                    if self.prune:
+                for mid in list(existing):
+                    if mid not in cat:
+                        self.last_removed.append(f"{ep.opencode_id}/{mid}")
+                        if self.prune:
+                            del existing[mid]
+                        continue
+                    if mid not in syncable and self.prune_nonrecommended:
+                        self.last_removed.append(f"{ep.opencode_id}/{mid}")
                         del existing[mid]
                 block["models"] = existing
             data[key] = providers
@@ -223,6 +233,30 @@ class OpenCodeHarness(JsonHarnessBase):
         data[key] = providers
         data["model"] = f"{ep.opencode_id}/{sel.model}"
         return data
+
+    def check_warnings(self, catalog: Catalog) -> list[str]:
+        try:
+            data = self._read()
+        except Exception:  # noqa: BLE001
+            return []
+        providers = data.get(self._providers_key(data), {})
+        if not isinstance(providers, dict):
+            return []
+        models = catalog.all_models()
+        warnings: list[str] = []
+        for ep in ENDPOINTS.values():
+            block = providers.get(ep.opencode_id)
+            existing = block.get("models") if isinstance(block, dict) else None
+            if not isinstance(existing, dict):
+                continue
+            matching = {m.id: m for m in models if _belongs(m, ep)}
+            stale = [mid for mid in existing if mid in matching and not is_syncable_model(matching[mid])]
+            if stale and not self.prune_nonrecommended:
+                warnings.append(
+                    f"{self.name} ({ep.opencode_id}): {len(stale)} managed model(s) are not recommended/tool-capable; "
+                    "use --prune-nonrecommended to remove them"
+                )
+        return warnings
 
     def removed_models(self, catalog: Catalog) -> list[str]:
         self.render(None, catalog)

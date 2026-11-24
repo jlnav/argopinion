@@ -13,19 +13,19 @@ from argopinion.providers.endpoints import ENDPOINTS
 
 def _catalog(asksage: bool = False) -> Catalog:
     argo = [
-        ModelInfo("gpt6luna", "GPT-6-luna", "argo", supports_vision=True),
-        ModelInfo("gpt-new", "GPT New", "argo", supports_vision=True),
+        ModelInfo("gpt6luna", "GPT-6-luna", "argo", supports_vision=True, supports_tools=True, recommended=True),
+        ModelInfo("gpt-new", "GPT New", "argo", supports_vision=True, supports_tools=True, recommended=True),
     ]
     alcf = [
-        ModelInfo("meta-llama/Llama-3.3-70B-Instruct", "Llama", "alcf", cluster="sophia"),
-        ModelInfo("Qwen/Qwen3-32B", "Qwen3 32B", "alcf", cluster="sophia"),
-        ModelInfo("tara-model", "Tara Model", "alcf", cluster="tara"),
+        ModelInfo("meta-llama/Llama-3.3-70B-Instruct", "Llama", "alcf", cluster="sophia", supports_tools=True, recommended=True),
+        ModelInfo("Qwen/Qwen3-32B", "Qwen3 32B", "alcf", cluster="sophia", supports_tools=True, recommended=True),
+        ModelInfo("tara-model", "Tara Model", "alcf", cluster="tara", supports_tools=True, recommended=True),
     ]
     providers = {"argo": ProviderCatalog(models=argo), "alcf": ProviderCatalog(models=alcf)}
     if asksage:
         providers["asksage"] = ProviderCatalog(models=[
-            ModelInfo("claude-x", "Claude X", "asksage", metadata={"protocols": ["anthropic"]}),
-            ModelInfo("gpt-x", "GPT X", "asksage", metadata={"protocols": ["anthropic", "openai"]}),
+            ModelInfo("claude-x", "Claude X", "asksage", supports_tools=True, recommended=True, metadata={"protocols": ["anthropic"]}),
+            ModelInfo("gpt-x", "GPT X", "asksage", supports_tools=True, recommended=True, metadata={"protocols": ["anthropic", "openai"]}),
         ])
     return Catalog(providers=providers)
 
@@ -521,3 +521,30 @@ def test_swap_roundtrip_preserves_model_entries(cfg, monkeypatch):
     MakiHarness().sync(Selection("argo", "gpt-new"), _catalog())
     out = _read_toml(cfg)
     assert [m["id"] for m in out["argo"]["models"]].count("gpt-old") == 1
+
+
+def test_sync_adds_only_recommended_tool_models(cfg):
+    cat = _catalog()
+    cat.providers["argo"].models[0].recommended = False
+    cat.providers["argo"].models[1].supports_tools = False
+    MakiHarness().sync(None, cat)
+    out = _read_toml(cfg)
+    assert {m["id"] for m in out["argo"]["models"]} == {"gpt-old"}
+
+
+def test_sync_nonrecommended_prune_opt_in(cfg):
+    data = _read_toml(cfg)
+    data["argo"]["models"].append({"id": "gpt6luna", "tier": "high"})
+    _write_toml(cfg, data)
+    cat = _catalog()
+    cat.providers["argo"].models[0].recommended = False
+    h = MakiHarness()
+    h.sync(None, cat)
+    assert {m["id"] for m in _read_toml(cfg)["argo"]["models"]} >= {"gpt-old", "gpt6luna"}
+    assert "not recommended" in " ".join(h.check_warnings(cat))
+
+    h = MakiHarness(prune_nonrecommended=True)
+    h.sync(None, cat)
+    ids = {m["id"] for m in _read_toml(cfg)["argo"]["models"]}
+    assert "gpt6luna" not in ids
+    assert "gpt-new" in ids

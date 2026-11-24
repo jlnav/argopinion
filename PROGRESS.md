@@ -12,7 +12,7 @@ pixi run -e dev argopinion models compare ID...
 pixi run -e dev argopinion models check-new       # forced refresh + added/removed/changed
 pixi run -e dev argopinion harnesses scan         # detect claude-code / opencode / maki, opt in per harness
 pixi run -e dev argopinion harnesses check        # diffs, no writes
-pixi run -e dev argopinion harnesses sync [--dry-run] [--test] [--prune]
+pixi run -e dev argopinion harnesses sync [--dry-run] [--test] [--prune] [--prune-nonrecommended]  # sync adds recommended+tool-capable models only
 pixi run -e dev argopinion harnesses swap --harness claude-code --backend alcf --cluster sophia --model <id> [--test]
 pixi run -e dev argopinion harnesses undo         # restore exact bytes from last sync's backups
 pixi run -e dev argopinion secret get <backend>   # print credential on stdout (used by Claude Code apiKeyHelper)
@@ -22,7 +22,7 @@ Dev: `pixi run -e dev test` (no network) · `pixi run -e dev lint`. Entry points
 ## Architecture (slice)
 - `providers/` — `argo.py` (OpenAI-compat, `Bearer <ANL username>`, uses `internal_id` as model id), `asksage.py` (openai+anthropic variants, dedupe), `alcf.py` (4 clusters, `/models` capabilities → `anthropic_ok` when `messages` protocol). Shared: `_http.py` (`ProviderError.kind`), `endpoints.py` (single source of truth for base URLs / env vars / opencode/maki ids).
 - `services/discovery.py` — parallel fetch, 15-min cache, stale fallback, diff; `data/meta.py` + `data/model_meta.json` fill display names/prices/AA scores (optional AA refresh with `ANLAI_AA_API_KEY`).
-- `harnesses/` — `JsonHarnessBase` (preview ≡ write, atomic + `.bak.<ts>` backups, preserves inline-list formatting, byte-identical when unchanged); `claude_code.py` (`~/.claude/settings.json` only; `apiKeyHelper = argopinion secret get <backend>`; blocks non-Anthropic models unless `--force`); `opencode.py` (honors `providers`/`provider` key, adds new models, never touches unmanaged providers, prune opt-in); `maki.py` (`~/.config/maki/providers.toml`; managed slugs = `Endpoint.opencode_id`; sync adds missing catalog models, swap sets `default_model` and clears it elsewhere, unmanaged providers untouched, prune opt-in).
+- `harnesses/` — `JsonHarnessBase` (preview ≡ write, atomic + `.bak.<ts>` backups, preserves inline-list formatting, byte-identical when unchanged); `claude_code.py` (`~/.claude/settings.json` only; `apiKeyHelper = argopinion secret get <backend>`; blocks non-Anthropic models unless `--force`); `opencode.py` (honors `providers`/`provider` key, adds recommended+tool-capable models only, never touches unmanaged providers, prune opt-in); `maki.py` (`~/.config/maki/providers.toml`; managed slugs = `Endpoint.opencode_id`; sync adds missing recommended+tool-capable models only, swap sets `default_model` and clears it elsewhere, unmanaged providers untouched, prune opt-in).
 - `services/propagate.py` — plan/apply/undo; registry `harnesses.toml` records `last_backup` + `last_sync_batch`.
 - `ARGOPINION_HOME` env relocates all state (used by tests).
 

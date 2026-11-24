@@ -10,10 +10,11 @@ Managed slugs are exactly the ``Endpoint.opencode_id`` values from
 telnyx, …) is never touched. The top-level map is the file itself — there is
 no ``providers`` wrapper.
 
-- ``render(None)`` (sync): add catalog models missing from managed provider
-  blocks that already exist; existing entries are left untouched; models no
-  longer in the catalog are recorded in ``last_removed`` and only deleted
-  when ``prune=True``.
+- ``render(None)`` (sync): add recommended, tool-capable catalog models missing
+  from managed provider blocks that already exist; existing entries are left
+  untouched; models no longer in the catalog are recorded in ``last_removed``
+  and deleted with ``prune=True``; known managed entries that are not sync-eligible
+  are deleted with ``prune_nonrecommended=True``.
 - ``render(sel)`` (swap): ensure the provider block + model entry exist, then
   set ``default_model = "<model>"`` and clear ``default_model`` from every other managed
   block (so ``current()`` is unambiguous). Secrets are never inlined except for
@@ -38,7 +39,7 @@ import tomli_w
 
 from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_for
 from ..utils.fs import atomic_write, unified_diff
-from .base import HarnessStatus, IncompatibleSelection, Selection, SyncResult, TestResult
+from .base import HarnessStatus, IncompatibleSelection, Selection, SyncResult, TestResult, is_syncable_model
 
 if TYPE_CHECKING:
     from ..data.catalog import Catalog
@@ -123,9 +124,10 @@ class MakiHarness:
     name = "maki"
     binary = "maki"
 
-    def __init__(self, prune: bool = False, force: bool = False) -> None:
+    def __init__(self, prune: bool = False, force: bool = False, prune_nonrecommended: bool = False) -> None:
         self.prune = prune
         self.force = force
+        self.prune_nonrecommended = prune_nonrecommended
         self.last_removed: list[str] = []
 
     @property
@@ -231,23 +233,30 @@ class MakiHarness:
                 block = data.get(pid)
                 if not isinstance(block, dict):
                     continue
-                cat = {m.id: m for m in models if _belongs(m, ep)}
-                if not cat:
+                matching = [m for m in models if _belongs(m, ep)]
+                if not matching:
                     continue
+                cat = {m.id: m for m in matching}
+                syncable = {m.id for m in matching if is_syncable_model(m)}
                 existing = block.get("models")
                 if not isinstance(existing, list):
                     existing = []
                     block["models"] = existing
                 existing_ids = {e.get("id") for e in existing if isinstance(e, dict) and isinstance(e.get("id"), str)}
                 for mid, m in cat.items():
-                    if mid not in existing_ids:
+                    if mid in syncable and mid not in existing_ids:
                         existing.append(_model_entry(m, mid))
+                        existing_ids.add(mid)
                 for entry in list(existing):
                     mid = entry.get("id") if isinstance(entry, dict) else None
                     if isinstance(mid, str) and mid not in cat:
                         self.last_removed.append(f"{pid}/{mid}")
                         if self.prune:
-                            existing[:] = [e for e in existing if not (isinstance(e, dict) and e.get("id") == mid)]
+                            existing.remove(entry)
+                        continue
+                    if isinstance(mid, str) and mid not in syncable and self.prune_nonrecommended:
+                        self.last_removed.append(f"{pid}/{mid}")
+                        existing.remove(entry)
             return data
 
         backend_models = [
@@ -316,10 +325,20 @@ class MakiHarness:
             block = data.get(ep.opencode_id) if isinstance(data, dict) else None
             if not isinstance(block, dict):
                 continue
+            matching = [m for m in catalog.all_models() if _belongs(m, ep)]
+            syncable = {m.id for m in matching if is_syncable_model(m)}
+            entries = block.get("models")
+            existing = [e.get("id") for e in entries if isinstance(e, dict) and isinstance(e.get("id"), str)] if isinstance(entries, list) else []
+            stale = [mid for mid in existing if mid in {m.id for m in matching} and mid not in syncable]
+            if stale and not self.prune_nonrecommended:
+                warnings.append(
+                    f"{self.name} ({ep.opencode_id}): {len(stale)} managed model(s) are not recommended/tool-capable; "
+                    "use --prune-nonrecommended to remove them"
+                )
             mid = block.get("default_model")
             if not isinstance(mid, str) or not mid:
                 continue
-            ids = {m.id for m in catalog.all_models() if _backend_of(m) == ep.backend and (ep.backend != "alcf" or _belongs_cluster(m, ep.cluster))}
+            ids = {m.id for m in matching}
             if not ids:
                 continue
             if mid not in ids:
