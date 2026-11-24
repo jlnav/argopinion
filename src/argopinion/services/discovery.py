@@ -14,10 +14,13 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import UTC, datetime
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from .. import config
 from ..data.catalog import Catalog, CatalogDiff, ProviderCatalog, load_catalog, save_catalog
@@ -65,7 +68,17 @@ def get_cached_catalog() -> Catalog:
         catalog = load_catalog()
     except Exception:  # noqa: BLE001 - a corrupt cache must not break first paint
         catalog = None
-    return catalog if catalog is not None else Catalog()
+    if catalog is None:
+        return Catalog()
+    # The cached catalog was already merged with meta at save time. merge_meta is
+    # (and must remain) idempotent — safe to apply repeatedly, since it is becoming
+    # meta-authoritative — so re-applying it on read just surfaces meta updates
+    # without a network refresh. Never let a meta bug break the cached path.
+    try:
+        merge_meta(catalog.all_models())
+    except Exception:
+        logger.warning('merge_meta failed on cached path', exc_info=True)
+    return catalog
 
 
 def diff_catalogs(old: Catalog | None, new: Catalog) -> CatalogDiff:
@@ -90,6 +103,7 @@ def refresh_all(*, force: bool = False) -> tuple[Catalog, CatalogDiff]:
     providers = build_providers()
     now = _now()
     new = Catalog(refreshed_at=now)
+    any_success = False
     pool = ThreadPoolExecutor(max_workers=max(1, len(providers)))
     try:
         futures = {name: pool.submit(p.list_models) for name, p in providers.items()}
@@ -101,6 +115,7 @@ def refresh_all(*, force: bool = False) -> tuple[Catalog, CatalogDiff]:
             except Exception as exc:  # noqa: BLE001 - one provider must not break others
                 new.providers[name] = _stale(old, name, _err(exc))
             else:
+                any_success = True
                 new.providers[name] = ProviderCatalog(
                     status=ProviderStatus(
                         provider=name, reachable=True, authenticated=True, models_count=len(models)
@@ -112,9 +127,19 @@ def refresh_all(*, force: bool = False) -> tuple[Catalog, CatalogDiff]:
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
+    if not any_success:
+        # Every provider errored/timed out: keep the previous freshness timestamp
+        # (or None) so _is_fresh() stays False and the next call retries instead of
+        # serving a "fresh" but failed snapshot. The errors are still persisted in
+        # the per-provider statuses so status displays them.
+        new.refreshed_at = _aware(old.refreshed_at)
+
     with contextlib.suppress(Exception):  # documented never to raise; be defensive
         refresh_artificial_analysis()
-    merge_meta(new.all_models())
+    try:
+        merge_meta(new.all_models())
+    except Exception:
+        logger.warning('merge_meta failed during refresh', exc_info=True)
 
     save_catalog(new)
     return new, diff_catalogs(old, new)
@@ -123,6 +148,12 @@ def refresh_all(*, force: bool = False) -> tuple[Catalog, CatalogDiff]:
 def _stale(old: Catalog, name: str, error: str) -> ProviderCatalog:
     prev = old.providers.get(name)
     models = list(prev.models) if prev is not None else []
+    # Best-effort re-enrichment of carried-over models. merge_meta is idempotent,
+    # but a meta bug must never break the stale fallback, so swallow failures.
+    try:
+        merge_meta(models)
+    except Exception:
+        logger.warning('merge_meta failed on stale fallback', exc_info=True)
     return ProviderCatalog(
         status=ProviderStatus(
             provider=name, reachable=False, authenticated=False, error=error, models_count=len(models)

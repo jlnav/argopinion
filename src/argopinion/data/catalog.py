@@ -49,13 +49,18 @@ class ProviderCatalog:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ProviderCatalog:
         refreshed_at = data.get("refreshed_at")
+        raw_models = data.get("models", [])
+        if not isinstance(raw_models, list):
+            raw_models = []
+        # Skip non-dict model entries instead of crashing on a corrupt cache.
+        models = [ModelInfo.from_dict(model) for model in raw_models if isinstance(model, dict)]
         return cls(
             status=ProviderStatus.from_dict(data["status"])
             if isinstance(data.get("status"), dict)
             else None,
-            models=[ModelInfo.from_dict(model) for model in data.get("models", [])],
+            models=models,
             refreshed_at=datetime.fromisoformat(refreshed_at) if isinstance(refreshed_at, str) else None,
-            stale=data.get("stale", False),
+            stale=bool(data.get("stale", False)),
         )
 
 
@@ -76,11 +81,16 @@ class Catalog:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Catalog:
+        if not isinstance(data, dict):
+            raise ValueError(f"Catalog.from_dict expects a mapping at the root, got {type(data).__name__}")  # noqa: TRY004
+        providers = data.get("providers", {})
+        if not isinstance(providers, dict):
+            providers = {}
         refreshed_at = data.get("refreshed_at")
         return cls(
             providers={
                 name: ProviderCatalog.from_dict(provider)
-                for name, provider in data.get("providers", {}).items()
+                for name, provider in providers.items()
                 if isinstance(provider, dict)
             },
             refreshed_at=datetime.fromisoformat(refreshed_at) if isinstance(refreshed_at, str) else None,
@@ -153,11 +163,18 @@ def diff_catalogs(old: Catalog | None, new: Catalog) -> CatalogDiff:
         "supports_vision",
         "price_input_per_mtok",
         "price_output_per_mtok",
+        "recommended",
+        "display_name",
     )
+
+    def _change_signature(model: ModelInfo) -> tuple[Any, ...]:
+        metadata = model.metadata if isinstance(model.metadata, dict) else {}
+        return tuple(getattr(model, name) for name in changed_fields) + (metadata.get("anthropic_ok"),)
+
     changed = [
         _display_key(key)
         for key in old_keys & new_keys
-        if any(getattr(old_models[key], name) != getattr(new_models[key], name) for name in changed_fields)
+        if _change_signature(old_models[key]) != _change_signature(new_models[key])
     ]
     return CatalogDiff(
         added=sorted(_display_key(key) for key in new_keys - old_keys),

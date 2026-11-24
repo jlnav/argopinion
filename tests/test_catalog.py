@@ -62,3 +62,60 @@ def test_diff_added_removed_changed_and_old_none():
     assert diff.removed == ["alcf:removed"]
     assert diff.changed == ["alcf:changed"]
     assert diff_catalogs(None, new).added == ["alcf/sophia:clustered", "alcf:added", "alcf:changed"]
+
+
+def test_catalog_from_dict_rejects_non_dict_root():
+    for bad in (None, [], "nope", 42):
+        try:
+            Catalog.from_dict(bad)
+        except ValueError as exc:
+            assert "mapping" in str(exc)
+        else:
+            raise AssertionError(f"expected ValueError for root={bad!r}")
+
+
+def test_provider_catalog_skips_non_dict_model_entries():
+    pc = ProviderCatalog.from_dict({"models": ["junk", 42, None, {"id": "ok", "display_name": "ok", "provider": "alcf"}]})
+    assert [m.id for m in pc.models] == ["ok"]
+    assert ProviderCatalog.from_dict({"models": "not-a-list"}).models == []
+
+
+def test_load_catalog_missing_models_key(tmp_path):
+    path = tmp_path / "catalog.json"
+    path.write_text(
+        '{"refreshed_at": null, "providers": {"argo": {"status": null, "stale": true}}}',
+        encoding="utf-8",
+    )
+    catalog = load_catalog(path)
+    assert catalog is not None
+    assert catalog.providers["argo"].models == []
+    assert catalog.providers["argo"].stale is True
+
+
+def test_load_catalog_corrupt_json(tmp_path):
+    path = tmp_path / "catalog.json"
+    path.write_text("{not valid json", encoding="utf-8")
+    try:
+        load_catalog(path)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected ValueError for corrupt JSON")
+
+
+def test_diff_reports_recommended_display_name_and_anthropic_ok_changes():
+    def build(**overrides):
+        kwargs = {"recommended": False, "display_name": "Old Name", "metadata": {"anthropic_ok": False}}
+        kwargs.update(overrides)
+        return ModelInfo(id="m", provider="alcf", **kwargs)
+
+    old = Catalog(providers={"alcf": ProviderCatalog(models=[build()])})
+
+    def changed_with(**overrides):
+        new = Catalog(providers={"alcf": ProviderCatalog(models=[build(**overrides)])})
+        return diff_catalogs(old, new).changed
+
+    assert changed_with(recommended=True) == ["alcf:m"]
+    assert changed_with(display_name="New Name") == ["alcf:m"]
+    assert changed_with(metadata={"anthropic_ok": True}) == ["alcf:m"]
+    assert changed_with() == []

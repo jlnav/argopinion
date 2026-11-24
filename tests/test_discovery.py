@@ -144,3 +144,65 @@ def test_find_model():
     assert discovery.find_model(cat, "llama", backend="alcf", cluster="metis").cluster == "metis"
     assert discovery.find_model(cat, "llama", cluster="tara") is None
     assert discovery.find_model(cat, "missing") is None
+
+
+def test_get_cached_catalog_corrupt_cache_returns_empty(tmp_path):
+    from argopinion import config
+
+    cache = config.catalog_cache()
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text("{not valid json", encoding="utf-8")
+    cat = discovery.get_cached_catalog()
+    assert isinstance(cat, Catalog)
+    assert cat.providers == {}
+
+
+def test_refresh_all_providers_failing_keeps_old_freshness(monkeypatch):
+    old_time = datetime.now(UTC) - timedelta(hours=2)
+    save_catalog(
+        Catalog(
+            providers={"argo": ProviderCatalog(models=[_m("gpt4o", "argo")], refreshed_at=old_time)},
+            refreshed_at=old_time,
+        )
+    )
+    argo = FakeProvider("argo", error=ProviderError("down", "boom"))
+    _install(monkeypatch, {"argo": argo})
+    cat, _diff = discovery.refresh_all()
+    assert argo.calls == 1
+    # Freshness must NOT be bumped to now: the snapshot is stale and must be retried.
+    assert cat.refreshed_at == old_time
+    assert cat.providers["argo"].stale is True
+    assert "boom" in cat.providers["argo"].status.error
+    # Saved cache carries the errors and the old timestamp too.
+    cached = load_catalog()
+    assert cached.refreshed_at == old_time
+    assert "boom" in cached.providers["argo"].status.error
+    # Next call retries instead of treating the failed snapshot as fresh.
+    argo.error = None
+    argo.models = [_m("gpt4o", "argo")]
+    discovery.refresh_all()
+    assert argo.calls == 2
+
+
+def test_refresh_all_providers_failing_without_cache_stays_unfresh(monkeypatch):
+    argo = FakeProvider("argo", error=RuntimeError("nope"))
+    _install(monkeypatch, {"argo": argo})
+    cat, _ = discovery.refresh_all()
+    assert cat.refreshed_at is None
+    assert cat.providers["argo"].stale is True
+    # Not fresh, so a subsequent call retries rather than serving the failed snapshot.
+    discovery.refresh_all()
+    assert argo.calls == 2
+
+
+def test_refresh_all_partial_failure_still_marks_fresh(monkeypatch):
+    ok = FakeProvider("argo", [_m("gpt4o", "argo")])
+    bad = FakeProvider("asksage", error=RuntimeError("boom"))
+    _install(monkeypatch, {"argo": ok, "asksage": bad})
+    cat, _ = discovery.refresh_all()
+    # At least one provider succeeded, so the snapshot counts as freshly refreshed.
+    assert cat.refreshed_at is not None
+    assert cat.providers["asksage"].stale is True
+    assert "boom" in cat.providers["asksage"].status.error
+    _, _diff = discovery.refresh_all()
+    assert ok.calls == 1 and bad.calls == 1  # TTL respected after a partially successful refresh

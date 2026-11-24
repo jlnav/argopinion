@@ -1,96 +1,8 @@
 {
   "_schema": 1,
   "models": {
-    "gpt6luna": {
-      "display_name": "GPT-6-luna",
-      "released": null,
-      "price_in": null,
-      "price_out": null,
-      "aa_score": null,
-      "context_length": null,
-      "backends": [
-        "argo"
-      ]
-    },
-    "gpt61terra": {
-      "display_name": "GPT-6.1-terra",
-      "released": null,
-      "price_in": null,
-      "price_out": null,
-      "aa_score": null,
-      "context_length": null,
-      "backends": [
-        "argo"
-      ]
-    },
-    "gpt61sol": {
-      "display_name": "GPT-6.1-sol",
-      "released": null,
-      "price_in": null,
-      "price_out": null,
-      "aa_score": null,
-      "context_length": null,
-      "backends": [
-        "argo"
-      ]
-    },
-    "claudehaiku55": {
-      "display_name": "Claude Haiku 5.5",
-      "released": null,
-      "price_in": null,
-      "price_out": null,
-      "aa_score": null,
-      "context_length": null,
-      "backends": [
-        "argo"
-      ]
-    },
-    "claudesonnet55": {
-      "display_name": "Claude Sonnet 5.5",
-      "released": null,
-      "price_in": null,
-      "price_out": null,
-      "aa_score": null,
-      "context_length": null,
-      "backends": [
-        "argo"
-      ]
-    },
-    "claudeopus55": {
-      "display_name": "Claude Opus 5.5",
-      "released": null,
-      "price_in": null,
-      "price_out": null,
-      "aa_score": null,
-      "context_length": null,
-      "backends": [
-        "argo"
-      ]
-    },
-    "gemini38flash": {
-      "display_name": "Gemini 3.8 Flash",
-      "released": null,
-      "price_in": null,
-      "price_out": null,
-      "aa_score": null,
-      "context_length": null,
-      "backends": [
-        "argo"
-      ]
-    },
-    "gemini4argon": {
-      "display_name": "Gemini 4 Argon",
-      "released": null,
-      "price_in": null,
-      "price_out": null,
-      "aa_score": null,
-      "context_length": null,
-      "backends": [
-        "argo"
-      ]
-    },
-    "openai/gpt-oss-120b": {
-      "display_name": "GPT-OSS 120B",
+    "amsc-d3": {
+      "display_name": "amsc-d3",
       "released": null,
       "price_in": null,
       "price_out": null,
@@ -98,10 +10,23 @@
       "context_length": null,
       "backends": [
         "alcf"
-      ]
+      ],
+      "recommended": false
     },
-    "gpt-oss-120b": {
-      "display_name": "GPT-OSS 120B",
+    "arcee-ai/Trinity-Large-Thinking-W4A16": {
+      "display_name": "arcee-ai/Trinity-Large-Thinking-W4A16",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 131072,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "argonne/AuroraGPT-DPO-UFB-0225": {
+      "display_name": "argonne/AuroraGPT-DPO-UFB-0225",
       "released": null,
       "price_in": null,
       "price_out": null,
@@ -109,10 +34,11 @@
       "context_length": null,
       "backends": [
         "alcf"
-      ]
+      ],
+      "recommended": false
     },
-    "google/gemma-4-E4B-it": {
-      "display_name": "Gemma 4 E4B IT",
+    "argonne/AuroraGPT-IT-v4-0125": {
+      "display_name": "argonne/AuroraGPT-IT-v4-0125",
       "released": null,
       "price_in": null,
       "price_out": null,
@@ -120,10 +46,11 @@
       "context_length": null,
       "backends": [
         "alcf"
-      ]
+      ],
+      "recommended": false
     },
-    "Mistral-Large-3-675B-Instruct-2512": {
-      "display_name": "Mistral Large 3 675B Instruct (2512)",
+    "argonne/AuroraGPT-KTO-UFB-0325": {
+      "display_name": "argonne/AuroraGPT-KTO-UFB-0325",
       "released": null,
       "price_in": null,
       "price_out": null,
@@ -131,10 +58,11 @@
       "context_length": null,
       "backends": [
         "alcf"
-      ]
+      ],
+      "recommended": false
     },
-    "gemma-4-31B-it": {
-      "display_name": "Gemma 4 31B IT",
+    "argonne/AuroraGPT-Tulu3-SFT-0125": {
+      "display_name": "argonne/AuroraGPT-Tulu3-SFT-0125",
       "released": null,
       "price_in": null,
       "price_out": null,
@@ -142,7 +70,188 @@
       "context_length": null,
       "backends": [
         "alcf"
-      ]
+      ],
+      "recommended": false
+    },
+    "AstroMLab/AstroSage-70B-20251009": {
+      "display_name": "AstroMLab/AstroSage-70B-20251009",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-gemma-4-26b-a4b-gov": {
+      "display_name": "aws-bedrock-gemma-4-26b-a4b-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-gemma-4-31b-gov": {
+      "display_name": "aws-bedrock-gemma-4-31b-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-gemma-4-e2b-gov": {
+      "display_name": "aws-bedrock-gemma-4-e2b-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-gpt-5-6-luna-gov": {
+      "display_name": "aws-bedrock-gpt-5-6-luna-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-gpt-5-6-terra-gov": {
+      "display_name": "aws-bedrock-gpt-5-6-terra-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-gpt-oss-120b-gov": {
+      "display_name": "aws-bedrock-gpt-oss-120b-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-gpt-oss-20b-gov": {
+      "display_name": "aws-bedrock-gpt-oss-20b-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-grok-4-3-gov": {
+      "display_name": "aws-bedrock-grok-4-3-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-grok-4-6-gov": {
+      "display_name": "aws-bedrock-grok-4-6-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-grok-4-7-gov": {
+      "display_name": "aws-bedrock-grok-4-7-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-nemotron-12b-vl-gov": {
+      "display_name": "aws-bedrock-nemotron-12b-vl-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-nemotron-30b-gov": {
+      "display_name": "aws-bedrock-nemotron-30b-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-nemotron-9b-gov": {
+      "display_name": "aws-bedrock-nemotron-9b-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "aws-bedrock-nemotron-super-3-120b-gov": {
+      "display_name": "aws-bedrock-nemotron-super-3-120b-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
     },
     "beam-1.0-bf16": {
       "display_name": "Beam 1.0 (bf16)",
@@ -153,32 +262,23 @@
       "context_length": null,
       "backends": [
         "alcf"
-      ]
+      ],
+      "recommended": true
     },
-    "muse-spark-bf16": {
-      "display_name": "Muse Spark (bf16)",
+    "beam-1.0-fp8": {
+      "display_name": "Beam 1.0 FP8",
       "released": null,
       "price_in": null,
       "price_out": null,
       "aa_score": null,
-      "context_length": null,
+      "context_length": 1048576,
       "backends": [
         "alcf"
-      ]
+      ],
+      "recommended": true
     },
-    "inkling-bf16": {
-      "display_name": "Inkling (bf16)",
-      "released": null,
-      "price_in": null,
-      "price_out": null,
-      "aa_score": null,
-      "context_length": null,
-      "backends": [
-        "alcf"
-      ]
-    },
-    "gpt_6_luna": {
-      "display_name": "GPT-6-luna",
+    "claude-fable-5-1": {
+      "display_name": "claude-fable-5-1",
       "released": null,
       "price_in": null,
       "price_out": null,
@@ -186,7 +286,176 @@
       "context_length": null,
       "backends": [
         "asksage"
-      ]
+      ],
+      "recommended": false
+    },
+    "claude-fable-5-2": {
+      "display_name": "claude-fable-5-2",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-haiku-4-5": {
+      "display_name": "claude-haiku-4-5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-haiku-5-5": {
+      "display_name": "Claude Haiku 5.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": true
+    },
+    "claude-opus-4-5": {
+      "display_name": "claude-opus-4-5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-opus-4-6": {
+      "display_name": "claude-opus-4-6",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-opus-4-7": {
+      "display_name": "claude-opus-4-7",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-opus-4-8": {
+      "display_name": "claude-opus-4-8",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-opus-5": {
+      "display_name": "claude-opus-5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-opus-5-5": {
+      "display_name": "claude-opus-5-5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-opus-5-5-gov": {
+      "display_name": "claude-opus-5-5-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-opus-5-gov": {
+      "display_name": "claude-opus-5-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-sonnet-4-5": {
+      "display_name": "claude-sonnet-4-5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-sonnet-4-5-vertex": {
+      "display_name": "claude-sonnet-4-5-vertex",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claude-sonnet-4-6": {
+      "display_name": "claude-sonnet-4-6",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
     },
     "claude-sonnet-5": {
       "display_name": "Claude Sonnet 5",
@@ -197,7 +466,1148 @@
       "context_length": null,
       "backends": [
         "asksage"
-      ]
+      ],
+      "recommended": true
+    },
+    "claude-sonnet-5-5-gov": {
+      "display_name": "claude-sonnet-5-5-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "claudehaiku55": {
+      "display_name": "Claude Haiku 5.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ],
+      "recommended": true
+    },
+    "claudeopus55": {
+      "display_name": "Claude Opus 5.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ],
+      "recommended": true
+    },
+    "claudesonnet55": {
+      "display_name": "Claude Sonnet 5.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ],
+      "recommended": true
+    },
+    "dinov3": {
+      "display_name": "dinov3",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "flux-2-pro": {
+      "display_name": "flux-2-pro",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gemini38flash": {
+      "display_name": "Gemini 3.8 Flash",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ],
+      "recommended": true
+    },
+    "gemini4argon": {
+      "display_name": "Gemini 4 Argon",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ],
+      "recommended": true
+    },
+    "gemma-4-31B-it": {
+      "display_name": "Gemma 4 31B IT",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "genslm-test/genslm-esmc-300M-aminoacid": {
+      "display_name": "genslm-test/genslm-esmc-300M-aminoacid",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-300M-codon": {
+      "display_name": "genslm-test/genslm-esmc-300M-codon",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-300M-contrastive": {
+      "display_name": "genslm-test/genslm-esmc-300M-contrastive",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-300M-contrastive-2026-08": {
+      "display_name": "genslm-test/genslm-esmc-300M-contrastive-2026-08",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-300M-joint": {
+      "display_name": "genslm-test/genslm-esmc-300M-joint",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-600M-aminoacid": {
+      "display_name": "genslm-test/genslm-esmc-600M-aminoacid",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-600M-codon": {
+      "display_name": "genslm-test/genslm-esmc-600M-codon",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-600M-contrastive": {
+      "display_name": "genslm-test/genslm-esmc-600M-contrastive",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-600M-contrastive-2026-08": {
+      "display_name": "genslm-test/genslm-esmc-600M-contrastive-2026-08",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-600M-joint": {
+      "display_name": "genslm-test/genslm-esmc-600M-joint",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "genslm-test/genslm-esmc-6B-contrastive-2026-08": {
+      "display_name": "genslm-test/genslm-esmc-6B-contrastive-2026-08",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "google-gemini-3-1-flash-image": {
+      "display_name": "google-gemini-3-1-flash-image",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "google-gemini-3-pro-image": {
+      "display_name": "google-gemini-3-pro-image",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "google/embeddinggemma-300m": {
+      "display_name": "google/embeddinggemma-300m",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "google/gemma-3-27b-it": {
+      "display_name": "google/gemma-3-27b-it",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 32768,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "google/gemma-4-26B-A4B-it": {
+      "display_name": "google/gemma-4-26B-A4B-it",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 262144,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "google/gemma-4-31B-it": {
+      "display_name": "Gemma 4 31B IT",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 128000,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "google/gemma-4-31B-it-262k": {
+      "display_name": "Gemma 4 31B IT (262K)",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 262144,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "google/gemma-4-E4B-it": {
+      "display_name": "Gemma 4 E4B IT",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "gpt-4.1": {
+      "display_name": "gpt-4.1",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-4.1-gov": {
+      "display_name": "gpt-4.1-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-4.1-mini": {
+      "display_name": "gpt-4.1-mini",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-4.1-mini-gov": {
+      "display_name": "gpt-4.1-mini-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-4.1-nano": {
+      "display_name": "gpt-4.1-nano",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5": {
+      "display_name": "gpt-5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5-mini": {
+      "display_name": "gpt-5-mini",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5-nano": {
+      "display_name": "gpt-5-nano",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.1": {
+      "display_name": "gpt-5.1",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.1-gov": {
+      "display_name": "gpt-5.1-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.2": {
+      "display_name": "gpt-5.2",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.4": {
+      "display_name": "gpt-5.4",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.4-gov": {
+      "display_name": "gpt-5.4-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.4-gov-dow": {
+      "display_name": "gpt-5.4-gov-dow",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.4-gov-ic": {
+      "display_name": "gpt-5.4-gov-ic",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.4-mini-sec": {
+      "display_name": "gpt-5.4-mini-sec",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.4-nano": {
+      "display_name": "gpt-5.4-nano",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.4-sec": {
+      "display_name": "gpt-5.4-sec",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.5": {
+      "display_name": "gpt-5.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.6-luna": {
+      "display_name": "GPT-5.6-luna",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": true
+    },
+    "gpt-5.6-luna-gov": {
+      "display_name": "gpt-5.6-luna-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.6-luna-gov-dow": {
+      "display_name": "gpt-5.6-luna-gov-dow",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.6-luna-gov-ic": {
+      "display_name": "gpt-5.6-luna-gov-ic",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.6-sol": {
+      "display_name": "gpt-5.6-sol",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.6-sol-gov": {
+      "display_name": "gpt-5.6-sol-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-5.6-terra": {
+      "display_name": "GPT-5.6-terra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": true
+    },
+    "gpt-5.6-terra-gov": {
+      "display_name": "gpt-5.6-terra-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-6-astra": {
+      "display_name": "gpt-6-astra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-6-luna": {
+      "display_name": "GPT-6-luna",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": true
+    },
+    "gpt-6-sol": {
+      "display_name": "gpt-6-sol",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-6.1-sol": {
+      "display_name": "gpt-6.1-sol",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-6.1-terra": {
+      "display_name": "GPT-6.1-terra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": true
+    },
+    "gpt-6.2-astra": {
+      "display_name": "gpt-6.2-astra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-6.2-sol": {
+      "display_name": "gpt-6.2-sol",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-image-2-com": {
+      "display_name": "gpt-image-2-com",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-o3": {
+      "display_name": "gpt-o3",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-o3-mini": {
+      "display_name": "gpt-o3-mini",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-o3-mini-gov": {
+      "display_name": "gpt-o3-mini-gov",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-o4-mini": {
+      "display_name": "gpt-o4-mini",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "asksage"
+      ],
+      "recommended": false
+    },
+    "gpt-oss-120b": {
+      "display_name": "GPT-OSS 120B",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "gpt61sol": {
+      "display_name": "GPT-6.1-sol",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ],
+      "recommended": true
+    },
+    "gpt61terra": {
+      "display_name": "GPT-6.1-terra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ],
+      "recommended": true
+    },
+    "gpt6luna": {
+      "display_name": "GPT-6-luna",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "argo"
+      ],
+      "recommended": true
+    },
+    "inkling-2-small": {
+      "display_name": "Inkling 2 Small NVFP4",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 1048576,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "inkling-bf16": {
+      "display_name": "Inkling (bf16)",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "meta-llama/Llama-3.2-90B-Vision-Instruct": {
+      "display_name": "meta-llama/Llama-3.2-90B-Vision-Instruct",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 8192,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "meta-llama/Llama-3.3-70B-Instruct": {
+      "display_name": "meta-llama/Llama-3.3-70B-Instruct",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 32768,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "meta-llama/Llama-4-Maverick-17B-128E-Instruct": {
+      "display_name": "meta-llama/Llama-4-Maverick-17B-128E-Instruct",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 16384,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "meta-llama/Llama-4-Scout-17B-16E-Instruct": {
+      "display_name": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 32768,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "meta-llama/Meta-Llama-3.1-405B-Instruct": {
+      "display_name": "meta-llama/Meta-Llama-3.1-405B-Instruct",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 24576,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "meta-llama/Meta-Llama-3.1-70B-Instruct": {
+      "display_name": "meta-llama/Meta-Llama-3.1-70B-Instruct",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 16384,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "meta-llama/Meta-Llama-3.1-8B-Instruct": {
+      "display_name": "meta-llama/Meta-Llama-3.1-8B-Instruct",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 32768,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "Mistral-Large-3-675B-Instruct-2512": {
+      "display_name": "Mistral Large 3 675B Instruct (2512)",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "mistral-large-4": {
+      "display_name": "Mistral Large 4 FP8",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 1048576,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "mistral-large-4-nvfp4": {
+      "display_name": "Mistral Large 4 NVFP4",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 1048576,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "mistralai/Devstral-2-123B-Instruct-2512": {
+      "display_name": "mistralai/Devstral-2-123B-Instruct-2512",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 16384,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "mistralai/Mistral-7B-Instruct-v0.3-embed": {
+      "display_name": "mistralai/Mistral-7B-Instruct-v0.3-embed",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "mistralai/Mistral-Large-Instruct-2407": {
+      "display_name": "mistralai/Mistral-Large-Instruct-2407",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 16384,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "mistralai/Mixtral-8x22B-Instruct-v0.1": {
+      "display_name": "mistralai/Mixtral-8x22B-Instruct-v0.1",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 16384,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "muse-spark-bf16": {
+      "display_name": "Muse Spark (bf16)",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "nemotron-3-ultra": {
+      "display_name": "nemotron-3-ultra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 1048576,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "nemotron-35-super-vl": {
+      "display_name": "NVIDIA Nemotron 3.5 Super VL 120B-A12B BF16",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 1048576,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "nvidia/nemotron-3-super-120b": {
+      "display_name": "nvidia/nemotron-3-super-120b",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 262144,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "openai/gpt-oss-120b": {
+      "display_name": "GPT-OSS 120B",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": true
+    },
+    "openai/gpt-oss-20b": {
+      "display_name": "openai/gpt-oss-20b",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": 65536,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "Salesforce/SFR-Embedding-Mistral": {
+      "display_name": "Salesforce/SFR-Embedding-Mistral",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
+    },
+    "sam3": {
+      "display_name": "sam3",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "aa_score": null,
+      "context_length": null,
+      "backends": [
+        "alcf"
+      ],
+      "recommended": false
     }
   }
 }

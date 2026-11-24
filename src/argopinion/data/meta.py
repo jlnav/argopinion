@@ -1,7 +1,8 @@
 """Static model metadata (bundled ``model_meta.json``) + optional Artificial Analysis overlay.
 
 - ``load_meta()``     → {normalized key: meta dict}; bundled data overlaid with the AA cache.
-- ``merge_meta(ms)``  → fills only ``None`` fields of provider-supplied ``ModelInfo``s.
+- ``merge_meta(ms)``  → merges curated meta into provider-supplied ``ModelInfo``s; meta is the
+  source of truth for its own fields, matched per normalized id scoped to the model's backend.
 - ``refresh_artificial_analysis()`` → daily refresh of the AA cache when ``ANLAI_AA_API_KEY`` is set.
 
 AA Data API (v2, confirmed from https://artificialanalysis.ai/data-api/docs):
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -32,7 +34,7 @@ log = logging.getLogger(__name__)
 AA_API_KEY_ENV = "ANLAI_AA_API_KEY"
 AA_MODELS_URL = "https://artificialanalysis.ai/api/v2/language/models/free"
 _AA_MAX_PAGES = 50
-_META_FIELDS = ("display_name", "released", "price_in", "price_out", "aa_score", "context_length")
+_META_FIELDS = ("display_name", "released", "price_in", "price_out", "aa_score", "context_length", "recommended")
 
 
 def _key(model_id: str) -> str:
@@ -43,19 +45,85 @@ def _key(model_id: str) -> str:
 normalize_id = _key
 
 
-def _load_bundled() -> dict[str, dict[str, Any]]:
+def _backend_of(provider: Any) -> str | None:
+    """Backend id from a ModelInfo ``provider`` (``alcf-sophia`` → ``alcf``)."""
+    if not provider:
+        return None
+    head = str(provider).split("-", 1)[0].strip().lower()
+    return head or None
+
+
+def _to_float(value: Any) -> float | None:
+    """Best-effort float conversion; non-numeric / non-finite values → None."""
+    if value is None:
+        return None
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def _to_int(value: Any) -> int | None:
+    f = _to_float(value)
+    return int(f) if f is not None else None
+
+
+def _load_bundled() -> dict[str, list[dict[str, Any]]]:
+    """Bundled metadata as ``{normalized key: [entries]}``.
+
+    Entries sharing a normalized key but naming different backends are kept separate
+    so backend-scoped lookups can disambiguate them (e.g. ``gpt-6.1-sol`` for asksage
+    vs ``gpt61sol`` for argo). Entries without a ``backends`` list are universal.
+    """
     raw = json.loads(resources.files(__package__).joinpath("model_meta.json").read_text("utf-8"))
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, list[dict[str, Any]]] = {}
     for model_id, entry in (raw.get("models") or {}).items():
-        k = _key(model_id)
-        cur = out.setdefault(k, {"backends": []})
-        for f in _META_FIELDS:
-            if cur.get(f) is None and entry.get(f) is not None:
-                cur[f] = entry[f]
+        if not isinstance(entry, dict):
+            continue
+        rec = {f: entry.get(f) for f in _META_FIELDS}
+        backends: list[str] = []
         for b in entry.get("backends") or []:
-            if b not in cur["backends"]:
-                cur["backends"].append(b)
+            b = str(b).strip().lower()
+            if b and b not in backends:
+                backends.append(b)
+        rec["backends"] = backends
+        out.setdefault(_key(model_id), []).append(rec)
     return out
+
+
+def _merge_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Collapse same-key entries into one (first non-null wins; any truthy ``recommended`` wins)."""
+    merged: dict[str, Any] = {"backends": []}
+    for e in entries:
+        for b in e.get("backends") or []:
+            if b not in merged["backends"]:
+                merged["backends"].append(b)
+    for f in _META_FIELDS:
+        if f == "recommended":
+            vals = [e.get("recommended") for e in entries if e.get("recommended") is not None]
+            merged[f] = any(bool(v) for v in vals) if vals else None
+        else:
+            merged[f] = next((e.get(f) for e in entries if e.get(f) is not None), None)
+    return merged
+
+
+def _load_variants() -> dict[str, list[dict[str, Any]]]:
+    """Bundled entries overlaid with the AA cache (non-null AA values win for aa_score/prices)."""
+    variants = _load_bundled()
+    for k, aa in _load_aa_cache().items():
+        if not isinstance(aa, dict):
+            continue
+        overlay = {f: aa[f] for f in ("aa_score", "price_in", "price_out") if aa.get(f) is not None}
+        if not overlay:
+            continue
+        entries = variants.get(_key(k))
+        if entries is None:
+            variants[_key(k)] = [{**{f: None for f in _META_FIELDS}, **overlay, "backends": []}]
+        else:
+            for e in entries:
+                e.update(overlay)
+    return variants
 
 
 def _aa_cache_path() -> Path:
@@ -76,16 +144,12 @@ def _load_aa_cache() -> dict[str, dict[str, Any]]:
 
 
 def load_meta() -> dict[str, dict[str, Any]]:
-    """Bundled metadata keyed by normalized id, with non-null AA cache values overriding."""
-    meta = _load_bundled()
-    for k, aa in _load_aa_cache().items():
-        if not isinstance(aa, dict):
-            continue
-        entry = meta.setdefault(_key(k), {"backends": []})
-        for f in ("aa_score", "price_in", "price_out"):
-            if aa.get(f) is not None:
-                entry[f] = aa[f]
-    return meta
+    """Bundled metadata keyed by normalized id, with non-null AA cache values overriding.
+
+    Entries sharing a normalized key are merged here (first non-null wins); use
+    :func:`merge_meta` for backend-scoped lookups.
+    """
+    return {k: _merge_entries(v) for k, v in _load_variants().items()}
 
 
 def _parse_released(value: Any) -> datetime | None:
@@ -98,25 +162,58 @@ def _parse_released(value: Any) -> datetime | None:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
 
 
+def _select_entry(entries: list[dict[str, Any]] | None, backend: str | None) -> dict[str, Any] | None:
+    """Pick the entry matching ``backend``; universal (backend-less) entries are the fallback.
+
+    Entries whose ``backends`` include ``backend`` win; otherwise entries without any
+    ``backends`` are used; otherwise there is no match. Same-backend duplicates are merged.
+    """
+    if not entries:
+        return None
+    specific = [e for e in entries if backend and backend in (e.get("backends") or [])]
+    chosen = specific if specific else [e for e in entries if not e.get("backends")]
+    if not chosen:
+        return None
+    return chosen[0] if len(chosen) == 1 else _merge_entries(chosen)
+
+
 def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
-    """Fill only missing (``None``) fields from static/AA metadata. Mutates and returns ``models``."""
-    meta = load_meta()
+    """Merge curated metadata into provider-supplied ``ModelInfo``s. Mutates and returns ``models``.
+
+    The bundled/AA meta is the source of truth for its own fields — ``display_name``,
+    ``context_length``, ``price_in``/``price_out``, ``aa_score``, ``released`` (→ ``created``)
+    and ``recommended`` — so meta values override provider values whenever present (meta is
+    curated). Provider-derived fields (``supports_tools``, ``supports_vision`` and anything
+    not carried by meta) are kept from the provider. Lookup is by normalized id scoped to
+    the model's backend (``provider`` prefix, e.g. ``asksage-openai`` → ``asksage``); entries
+    without ``backends`` are treated as universal. Numeric conversions are skipped (not fatal)
+    on non-numeric meta values such as ``"N/A"``.
+    """
+    variants = _load_variants()
     for m in models:
-        entry = meta.get(_key(m.id))
+        entry = _select_entry(variants.get(_key(m.id)), _backend_of(m.provider))
         if not entry:
             continue
-        if entry.get("display_name") and (not m.display_name or m.display_name == m.id):
-            m.display_name = entry["display_name"]
-        if m.context_length is None and entry.get("context_length") is not None:
-            m.context_length = int(entry["context_length"])
-        if m.price_input_per_mtok is None and entry.get("price_in") is not None:
-            m.price_input_per_mtok = float(entry["price_in"])
-        if m.price_output_per_mtok is None and entry.get("price_out") is not None:
-            m.price_output_per_mtok = float(entry["price_out"])
-        if m.aa_score is None and entry.get("aa_score") is not None:
-            m.aa_score = float(entry["aa_score"])
-        if m.created is None:
-            m.created = _parse_released(entry.get("released"))
+        display_name = entry.get("display_name")
+        if isinstance(display_name, str) and display_name.strip():
+            m.display_name = display_name
+        context_length = _to_int(entry.get("context_length"))
+        if context_length is not None:
+            m.context_length = context_length
+        price_in = _to_float(entry.get("price_in"))
+        if price_in is not None:
+            m.price_input_per_mtok = price_in
+        price_out = _to_float(entry.get("price_out"))
+        if price_out is not None:
+            m.price_output_per_mtok = price_out
+        aa_score = _to_float(entry.get("aa_score"))
+        if aa_score is not None:
+            m.aa_score = aa_score
+        released = _parse_released(entry.get("released"))
+        if released is not None:
+            m.created = released
+        if entry.get("recommended") is not None:
+            m.recommended = bool(entry["recommended"])
     return models
 
 
