@@ -2,6 +2,7 @@ import os
 import stat
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -144,3 +145,61 @@ def test_resolve_token_alcf_tokens_raises(fallback, monkeypatch, mem_keyring):
 
 def test_validate_key_unknown_provider():
     assert secrets.validate_key("nope", "k") is False
+
+
+
+def test_set_key_fallback_file_mode_0600_and_dir_0700(fallback, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("no backend")
+
+    kr = sys.modules["keyring"]
+    monkeypatch.setattr(kr, "set_password", boom)
+    monkeypatch.setattr(kr, "get_password", boom)
+    secrets.set_key("asksage", "s3cret")
+    assert stat.S_IMODE(fallback.stat().st_mode) == 0o600
+    assert stat.S_IMODE(fallback.parent.stat().st_mode) == 0o700
+
+
+def test_writes_leave_no_tmp_debris(fallback, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("no backend")
+
+    kr = sys.modules["keyring"]
+    monkeypatch.setattr(kr, "set_password", boom)
+    monkeypatch.setattr(kr, "get_password", boom)
+    secrets.set_key("asksage", "one")
+    secrets.set_key("alcf", "two")
+    leftovers = [p.name for p in fallback.parent.iterdir() if p.name != "secrets.env"]
+    assert leftovers == []
+    assert not (fallback.parent / "secrets.env.tmp").exists()
+    body = fallback.read_text()
+    assert "asksage=one" in body
+    assert "alcf=two" in body
+
+
+def test_delete_key_insecure_fallback_raises(fallback, mem_keyring):
+    _write(fallback, "asksage=from-file\n", mode=0o644)
+    with pytest.raises(ValueError) as excinfo:
+        secrets.delete_key("asksage")
+    msg = str(excinfo.value)
+    assert str(fallback) in msg
+    assert "may still contain" in msg
+    # File left untouched: the key may still be in it
+    assert "asksage=from-file" in fallback.read_text()
+
+
+def test_unreadable_fallback_file_warns_not_silent(fallback, monkeypatch, caplog):
+    _write(fallback, "asksage=from-file\n", mode=0o600)
+    real_read_text = Path.read_text
+
+    def deny(self, *args, **kwargs):
+        if self == fallback:
+            raise PermissionError("denied")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", deny)
+    with caplog.at_level("WARNING"):
+        assert secrets.get_key("asksage") is None
+    assert str(fallback) in caplog.text
+    assert "cannot read" in caplog.text
+    assert "from-file" not in caplog.text

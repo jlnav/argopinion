@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import os
 import stat
+import tempfile
 from pathlib import Path
 from typing import Literal
 
@@ -60,15 +61,32 @@ def _read_fallback() -> dict[str, str]:
     try:
         path = _fallback_path()
     except Exception:  # noqa: BLE001
+        log.warning("Cannot resolve secrets fallback file path; ignoring it")
         return {}
-    if not path.is_file():
+    try:
+        st = path.stat()
+    except FileNotFoundError:
         return {}
-    mode = stat.S_IMODE(path.stat().st_mode)
+    except OSError as exc:
+        log.warning("Ignoring %s: cannot stat it (%s); credentials in it are NOT available", path, exc)
+        return {}
+    if not stat.S_ISREG(st.st_mode):
+        log.warning("Ignoring %s: not a regular file; credentials in it are NOT available", path)
+        return {}
+    mode = stat.S_IMODE(st.st_mode)
     if mode != 0o600:
-        log.warning("Ignoring %s: insecure permissions %o (expected 600)", path, mode)
+        log.warning(
+            "Ignoring %s: insecure permissions %04o (expected 0600); credentials in it are NOT available - fix with 'chmod 600 %s' or delete it",
+            path, mode, path,
+        )
+        return {}
+    try:
+        text = path.read_text(encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 - unreadable file must not look like "no credentials"
+        log.warning("Ignoring %s: cannot read it (%s: %s); credentials in it are NOT available", path, type(exc).__name__, exc)
         return {}
     out: dict[str, str] = {}
-    for line in path.read_text().splitlines():
+    for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -79,16 +97,66 @@ def _read_fallback() -> dict[str, str]:
 
 def _write_fallback(data: dict[str, str]) -> Path:
     path = _fallback_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        for k, v in sorted(data.items()):
-            fh.write(f"{k}={v}\n")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
-    os.chmod(path, 0o600)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass  # best effort; only tightens permissions of the dir holding secrets
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")  # unique name, O_EXCL
+    try:
+        os.fchmod(fd, 0o600)  # tighten BEFORE writing any secret bytes
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            for k, v in sorted(data.items()):
+                fh.write(f"{k}={v}\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+        tmp = None  # consumed by os.replace; nothing to clean up
+        try:
+            dirfd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(dirfd)
+            finally:
+                os.close(dirfd)
+        except OSError:
+            pass  # best-effort directory fsync (not supported on every filesystem)
+    except BaseException:
+        if tmp is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass  # already closed by the context manager above
+            Path(tmp).unlink(missing_ok=True)
+        raise
     return path
+
+
+def _check_fallback_secure(path: Path) -> None:
+    """Raise ValueError if the fallback file exists but is not a 0600 regular file.
+
+    Used before any operation that would otherwise silently drop or rewrite
+    credentials held in an unreadable/insecure file.
+    """
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise ValueError(
+            f"Cannot verify secrets file {path} ({exc}); it may still contain credentials. "
+            f"Fix its permissions (chmod 600 {path}) or delete it manually."
+        ) from exc
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError(
+            f"Secrets path {path} exists but is not a regular file; it may still contain "
+            "credentials. Inspect and remove it manually."
+        )
+    mode = stat.S_IMODE(st.st_mode)
+    if mode != 0o600:
+        raise ValueError(
+            f"Secrets file {path} has insecure permissions {mode:04o} (expected 0600); "
+            f"it may still contain credentials. Run 'chmod 600 {path}' or delete it manually."
+        )
 
 
 def _keyring_get(provider: str) -> str | None:
@@ -119,7 +187,11 @@ def get_key(provider: str) -> str | None:
 
 
 def set_key(provider: str, api_key: str) -> None:
-    """Store in keyring; on failure fall back to a chmod-600 secrets.env with a warning."""
+    """Store in keyring; on failure fall back to a chmod-600 secrets.env with a warning.
+
+    Raises ValueError if the fallback file exists but is not a 0600 regular
+    file (it may still hold credentials) — fix it (chmod 600) or delete it manually.
+    """
     try:
         import keyring
 
@@ -127,6 +199,11 @@ def set_key(provider: str, api_key: str) -> None:
         return
     except Exception as exc:  # noqa: BLE001
         log.warning("Keyring unavailable (%s); storing %s key in fallback file", type(exc).__name__, provider)
+    try:
+        fb_path = _fallback_path()
+    except Exception as exc:
+        raise ValueError(f"Cannot resolve fallback secrets path to store {provider!r}: {exc}") from exc
+    _check_fallback_secure(fb_path)  # raises before we could drop existing keys
     data = _read_fallback()
     data[provider] = api_key
     path = _write_fallback(data)
@@ -143,13 +220,17 @@ def delete_key(provider: str) -> None:
         pass
     try:
         path = _fallback_path()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:
+        raise ValueError(f"Cannot resolve fallback secrets path to delete {provider!r}: {exc}") from exc
+    if not path.exists():
         return
-    if path.is_file():
-        data = _read_fallback()
-        if provider in data:
-            del data[provider]
-            _write_fallback(data)
+    # File exists: refuse to touch it unless it is a 0600 regular file. It may
+    # still hold the key, so silently doing nothing is not acceptable.
+    _check_fallback_secure(path)
+    data = _read_fallback()
+    if provider in data:
+        del data[provider]
+        _write_fallback(data)
 
 
 def resolve_token(provider: Literal["argo", "asksage", "alcf"]) -> str | None:

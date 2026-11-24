@@ -38,6 +38,31 @@ import tomli_w
 
 APP_NAME = "argopinion"
 
+
+class ConfigError(Exception):
+    """Configuration is invalid (unparseable file, unknown values, ...).
+
+    The message names the offending file (when known) and the reason.
+    """
+
+
+def _known_alcf_clusters() -> tuple[str, ...]:
+    """Canonical ALCF cluster names.
+
+    Prefers providers/alcf.py (single source of truth) via a lazy import so
+    importing config never hard-depends on the providers package (import-cycle
+    and missing ``requests`` risks). Falls back to the built-in default tuple.
+    """
+    try:
+        from .providers.alcf import ALCF_CLUSTERS
+
+        names = tuple(ALCF_CLUSTERS)
+        if names:
+            return names
+    except Exception:  # noqa: BLE001, S110 - providers unavailable/broken; use built-in default
+        pass
+    return tuple(DEFAULT_ALCF_CLUSTERS)
+
 # --- Networking (README: dashboard on 7777, LiteLLM proxy on 4000) ---------
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7777
@@ -66,7 +91,15 @@ def _ensure(p: Path) -> Path:
 
 def config_dir() -> Path:
     root = _override_root()
-    return _ensure(root / "config" if root else Path.home() / ".config" / APP_NAME)
+    path = root / "config" if root else Path.home() / ".config" / APP_NAME
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        # Best effort: it may live on a filesystem without chmod. It can hold
+        # secrets.env, so tighten when we can, but never fail config loads.
+        pass
+    return path
 
 
 def cache_dir() -> Path:
@@ -127,14 +160,22 @@ class Settings:
     _KNOWN = ("argo_username", "alcf_clusters", "enabled_providers")
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Settings:
+    def from_dict(cls, data: dict[str, Any], *, source: str | None = None) -> Settings:
         s = cls()
+        where = source or "settings"
         if isinstance(data.get("argo_username"), str):
             s.argo_username = data["argo_username"]
         for key in ("alcf_clusters", "enabled_providers"):
             val = data.get(key)
             if isinstance(val, list):
                 setattr(s, key, [str(v) for v in val])
+        known = _known_alcf_clusters()
+        unknown = sorted({c for c in s.alcf_clusters if c not in known})
+        if unknown:
+            raise ConfigError(
+                f"Unknown ALCF cluster(s) {', '.join(unknown)} in {where}; "
+                f"valid clusters: {', '.join(sorted(known))}"
+            )
         s.extra = {k: v for k, v in data.items() if k not in cls._KNOWN}
         return s
 
@@ -164,12 +205,26 @@ def _atomic_write_bytes(path: Path, data: bytes) -> None:
 
 
 def load_settings() -> Settings:
-    """Load settings from config_file(); defaults if missing."""
+    """Load settings from config_file(); defaults if missing.
+
+    Raises ConfigError (naming the file) if the file exists but cannot be
+    parsed, or contains unknown values.
+    """
     path = config_file()
     if not path.exists():
         return Settings()
-    with path.open("rb") as fh:
-        return Settings.from_dict(tomllib.load(fh))
+    try:
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"Invalid TOML in config file {path}: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise ConfigError(f"Config file {path} is not valid UTF-8: {exc}") from exc
+    except OSError as exc:
+        raise ConfigError(f"Cannot read config file {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ConfigError(f"Config file {path} must contain a TOML table at the top level")
+    return Settings.from_dict(data, source=str(path))
 
 
 def save_settings(settings: Settings) -> Path:

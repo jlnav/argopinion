@@ -1,7 +1,12 @@
 import importlib
 import os
+import stat
+
+import pytest
 
 from argopinion import config
+
+ALL_CLUSTERS = ["sophia", "metis", "minerva", "tara"]
 
 
 def test_import_creates_no_files(isolated_home):
@@ -42,3 +47,62 @@ def test_settings_round_trip_preserves_unknown():
     assert s2.alcf_clusters == ["sophia"]
     assert s2.extra == s.extra
     assert s2.argo_username == "alice"
+
+
+
+def test_config_dir_mode_0700(isolated_home):
+    d = config.config_dir()
+    assert stat.S_IMODE(d.stat().st_mode) == 0o700
+
+
+def test_config_dir_tightened_when_preexisting(isolated_home):
+    root = os.environ["ARGOPINION_HOME"]
+    pre = os.path.join(root, "config")
+    os.makedirs(pre, mode=0o755)
+    os.chmod(pre, 0o755)
+    d = config.config_dir()
+    assert stat.S_IMODE(d.stat().st_mode) == 0o700
+
+
+def test_corrupt_config_toml_error_names_file():
+    path = config.config_file()
+    path.write_text("this is = = not toml [[[\n")
+    with pytest.raises(config.ConfigError) as excinfo:
+        config.load_settings()
+    msg = str(excinfo.value)
+    assert str(path) in msg
+    assert "TOML" in msg or "toml" in msg
+
+
+def test_unknown_alcf_cluster_rejected_at_load():
+    path = config.config_file()
+    path.write_text('alcf_clusters = ["sophia", "bogus"]\n')
+    with pytest.raises(config.ConfigError) as excinfo:
+        config.load_settings()
+    msg = str(excinfo.value)
+    assert "bogus" in msg
+    assert str(path) in msg
+    for valid in ALL_CLUSTERS:
+        assert valid in msg
+
+
+def test_unknown_alcf_cluster_rejected_from_dict():
+    with pytest.raises(config.ConfigError) as excinfo:
+        config.Settings.from_dict({"alcf_clusters": ["sophia", "fakename"]})
+    msg = str(excinfo.value)
+    assert "fakename" in msg
+    for valid in ALL_CLUSTERS:
+        assert valid in msg
+
+
+@pytest.mark.parametrize("cluster", ALL_CLUSTERS)
+def test_valid_alcf_cluster_accepted(cluster):
+    path = config.config_file()
+    path.write_text(f'alcf_clusters = ["{cluster}"]\n')
+    s = config.load_settings()
+    assert s.alcf_clusters == [cluster]
+
+
+def test_all_default_clusters_accepted():
+    s = config.Settings.from_dict({"alcf_clusters": list(ALL_CLUSTERS)})
+    assert s.alcf_clusters == ALL_CLUSTERS
