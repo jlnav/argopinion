@@ -40,6 +40,7 @@ class ModelInfo:
     price_output_per_mtok: float | None = None
     aa_score: float | None = None               # Artificial Analysis index (Strongest sort)
     is_free: bool = False                          # drives 💰 Free badge / --free-only filter
+    recommended: bool | None = None                # opinionated curation; None = unknown (treated as not recommended)
     metadata: dict = field(default_factory=dict)   # raw capabilities + framework, base_url, api_protocols, reasoning, etc.
 
     def to_dict(self) -> dict:

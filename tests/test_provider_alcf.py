@@ -157,3 +157,41 @@ def test_no_token_status(monkeypatch):
         st = p.status()
         assert st.reachable and not st.authenticated and "token" in st.error
         assert p.validate_key() is False
+
+
+def test_supported_bool_and_string_handling():
+    from argopinion.providers import alcf
+
+    assert alcf._supported(True) is True
+    assert alcf._supported(False) is False
+    for v in ("false", "False", "FALSE", " false ", "no", "No", " NO ", "0", ""):
+        assert alcf._supported(v) is False, repr(v)
+    for v in ("true", "True", "YES", "yes", "1"):
+        assert alcf._supported(v) is True, repr(v)
+    # dict wrapping (capabilities shape) recurses
+    assert alcf._supported({"supported": "false"}) is False
+    assert alcf._supported({"supported": True}) is True
+    assert alcf._supported({"supported": "yes"}) is True
+    assert alcf._supported({"supported": "0"}) is False
+    assert alcf._supported(None) is False
+    assert alcf._supported(1) is True and alcf._supported(0) is False
+
+
+def test_parse_model_tool_calling_string_false():
+    from argopinion.providers import alcf
+
+    info = alcf._parse_model(
+        {"id": "x", "capabilities": {"tool_calling": "false"}},
+        "sophia", "vllm", "https://example/v1",
+    )
+    assert info is not None and info.supports_tools is False
+    info2 = alcf._parse_model(
+        {"id": "x", "capabilities": {"tool_calling": "true"}},
+        "sophia", "vllm", "https://example/v1",
+    )
+    assert info2 is not None and info2.supports_tools is True
+    info3 = alcf._parse_model(
+        {"id": "x", "capabilities": {"tool_calling": {"supported": "no"}}},
+        "sophia", "vllm", "https://example/v1",
+    )
+    assert info3 is not None and info3.supports_tools is False

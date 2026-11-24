@@ -148,7 +148,16 @@ def _extract_models(data: Any) -> list[dict]:
 
 def _supported(value: Any) -> bool:
     if isinstance(value, dict):
-        return bool(value.get("supported", False))
+        return _supported(value.get("supported", False))
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v in ("false", "no", "0", ""):
+            return False
+        if v in ("true", "yes", "1"):
+            return True
+        return bool(v)
     return bool(value)
 
 

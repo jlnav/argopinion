@@ -21,6 +21,7 @@ points at). ``AskSageProvider`` aggregates both — what discovery + UI use for
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -31,6 +32,9 @@ from ._http import ProviderError, get_json
 from .base import ModelInfo, ProviderStatus
 
 ANTHROPIC_VERSION = "2023-06-01"
+
+# Ids that are image-generation models (no tool calling): imagen*, flux*, anything containing "image".
+_IMAGE_MODEL_RE = re.compile(r"^(?:imagen|flux)|image", re.IGNORECASE)
 
 ASKSAGE_API_BASE = "https://api.asksage.anl.gov"
 ASKSAGE_SERVER = f"{ASKSAGE_API_BASE}/server"
@@ -106,6 +110,9 @@ class AskSageVariantProvider:
     protocol: str = field(init=False)
     name: str = field(init=False)
     models_unavailable: bool = field(init=False, default=False)
+    # Set when the models listing fails with something other than 404 (e.g. 500,
+    # timeout, bad payload): we don't know which models exist/are Anthropic-capable.
+    models_error: str | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
         if self.variant not in ASKSAGE_VARIANTS:
@@ -138,6 +145,8 @@ class AskSageVariantProvider:
             display = mid
             created = _parse_epoch(item.get("created"))
             owned_by = item.get("owned_by") if isinstance(item.get("owned_by"), str) else None
+        lower = mid.lower()
+        supports_tools = not _IMAGE_MODEL_RE.search(lower)
         return ModelInfo(
             id=mid,
             display_name=str(display),
@@ -145,6 +154,7 @@ class AskSageVariantProvider:
             variant=self.variant,
             owned_by=owned_by,
             created=created,
+            supports_tools=supports_tools,
             is_free=True,
             metadata={"protocol": self.variant},
         )
@@ -156,14 +166,18 @@ class AskSageVariantProvider:
         ``[]`` and sets ``models_unavailable`` so the aggregator can fall back.
         """
         self.models_unavailable = False
+        self.models_error = None
         try:
             payload = self._fetch(self._key())
+            return [self._normalize(item) for item in _data_list(payload)]
         except ProviderError as e:
             if self.variant == "anthropic" and e.kind == "http" and e.status_code == 404:
+                # AskSage does not expose the Anthropic listing → aggregator falls back to claude* heuristic
                 self.models_unavailable = True
                 return []
+            if self.variant == "anthropic":
+                self.models_error = f"{e.kind}: {e}"
             raise
-        return [self._normalize(item) for item in _data_list(payload)]
 
     def validate_key(self, api_key: str | None = None) -> bool:
         """Probe the OpenAI ``/models`` endpoint; auth failure → False."""
@@ -232,6 +246,7 @@ class AskSageProvider:
         by_variant = self.list_models_by_variant()
         anth = self.variants.get("anthropic")
         anthropic_unavailable = anth is not None and anth.models_unavailable
+        anthropic_unknown = anth is not None and bool(anth.models_error)
         merged: dict[str, ModelInfo] = {}
         for v in sorted(by_variant):
             for m in by_variant[v]:
@@ -243,19 +258,30 @@ class AskSageProvider:
                     continue
                 if v not in existing.metadata["protocols"]:
                     existing.metadata["protocols"].append(v)
-                if existing.created is None:
-                    existing.created = m.created
-                if existing.display_name == existing.id and m.display_name != m.id:
-                    existing.display_name = m.display_name
+                if m.created is not None and (existing.created is None or m.created < existing.created):
+                    existing.created = m.created  # prefer non-empty; earliest wins
+                if m.display_name and (
+                    not (existing.display_name or "").strip()
+                    or (existing.display_name == existing.id and m.display_name != m.id)
+                ):
+                    existing.display_name = m.display_name  # prefer non-empty / non-bare-id name
         out: list[ModelInfo] = []
         for m in merged.values():
             protocols = sorted(m.metadata["protocols"])
             m.metadata["protocols"] = protocols
             m.metadata.pop("protocol", None)
             m.variant = protocols[0] if len(protocols) == 1 else None
-            m.metadata["anthropic_ok"] = "anthropic" in protocols or (
-                anthropic_unavailable and m.id.lower().startswith("claude")
-            )
+            is_claude = m.id.lower().startswith("claude")
+            if "anthropic" in protocols:
+                m.metadata["anthropic_ok"] = True
+            elif anthropic_unavailable and is_claude:
+                # 404 → Anthropic listing not exposed; claude* heuristic
+                m.metadata["anthropic_ok"] = True
+            elif anthropic_unknown and is_claude:
+                # Non-404 Anthropic failure: capability unknown — don't claim either way
+                m.metadata["anthropic_ok"] = None
+            else:
+                m.metadata["anthropic_ok"] = False
             out.append(m)
         return out
 
