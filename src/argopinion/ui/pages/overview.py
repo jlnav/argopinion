@@ -116,7 +116,7 @@ def _recommend_teaser() -> None:
     with ui.card().classes("p-4 gap-2 w-full"):
         with ui.row().classes("items-center gap-2"):
             ui.icon("auto_awesome").classes("text-amber-8")
-            ui.label("Recommended for you").classes("text-lg font-semibold")
+            ui.label("Recommended a model").classes("text-lg font-semibold")
         ui.label(
             "The recommendation engine isn't implemented yet, so there is no pick to show. "
             "Once it lands, this panel will rank models from your cached catalog for your role, "

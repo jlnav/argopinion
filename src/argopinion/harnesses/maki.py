@@ -347,16 +347,16 @@ class MakiHarness:
         return warnings
 
     def test_call(self) -> TestResult:
-        """Run a one-token completion against every managed provider block."""
+        """Probe each managed provider block using its configured protocol."""
 
-        from ..services.probe import probe_anthropic, probe_openai
+        from ..services.probe import probe_anthropic, probe_openai, probe_responses
         from ..utils.secrets import resolve_token
 
         try:
             data = self._read()
         except Exception:  # noqa: BLE001
             data = {}
-        eps: list[tuple[Endpoint, str, str]] = []
+        eps: list[tuple[Endpoint, str, str, str]] = []
         for ep in ENDPOINTS.values():
             block = data.get(ep.opencode_id) if isinstance(data, dict) else None
             if not isinstance(block, dict):
@@ -367,15 +367,16 @@ class MakiHarness:
             base = block.get("base_url")
             if not isinstance(base, str) or not base.strip():
                 base = ep.opencode_base
-            eps.append((ep, mid, base.rstrip("/")))
+            protocol = block.get("protocol") or _protocol_for(ep)
+            eps.append((ep, mid, base.rstrip("/"), protocol))
         if not eps:
             return TestResult(self.name, False, detail="no argopinion-managed model configured")
         failures: list[str] = []
         successes: list[str] = []
         latencies: list[float] = []
-        for ep, mid, base in eps:
+        for ep, mid, base, protocol in eps:
             token = resolve_token(ep.backend)  # type: ignore[arg-type]
-            if ep.protocol == "anthropic":
+            if protocol == "anthropic":
                 anthropic_base = base.removesuffix("/v1")
                 if anthropic_base.endswith("/server/anthropic"):
                     anthropic_base = anthropic_base.removesuffix("/server")
@@ -383,11 +384,19 @@ class MakiHarness:
                     anthropic_base, token, mid, auth_style=ep.auth_style,
                     harness=self.name, backend=ep.backend, timeout=10,
                 )
-            else:
+            elif protocol == "openai-responses":
+                result = probe_responses(
+                    base, token, mid, auth_style=ep.auth_style,
+                    harness=self.name, backend=ep.backend, timeout=10,
+                )
+            elif protocol == "openai":
                 result = probe_openai(
                     base, token, mid, auth_style=ep.auth_style,
                     harness=self.name, backend=ep.backend, timeout=10,
                 )
+            else:
+                failures.append(f"{ep.opencode_id}/{mid}: unsupported protocol {protocol!r}")
+                continue
             if not result.ok:
                 failures.append(f"{ep.opencode_id}/{mid}: {result.detail}")
                 continue

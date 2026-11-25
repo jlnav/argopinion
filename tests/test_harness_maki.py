@@ -409,20 +409,26 @@ def test_test_call_probes_completion_endpoint(isolated_home, monkeypatch):
     _managed_config(isolated_home)
     calls = []
 
-    def fake_probe(base, token, model, **kwargs):
-        calls.append((base, token, model, kwargs))
+    def fake_openai(base, token, model, **kwargs):
+        calls.append(("openai", base, token, model, kwargs))
         from argopinion.harnesses.base import TestResult
         return TestResult(kwargs["harness"], True, latency_ms=2)
 
-    monkeypatch.setattr("argopinion.services.probe.probe_openai", fake_probe)
-    monkeypatch.setattr("argopinion.services.probe.probe_anthropic", fake_probe)
+    def fake_responses(base, token, model, **kwargs):
+        calls.append(("responses", base, token, model, kwargs))
+        from argopinion.harnesses.base import TestResult
+        return TestResult(kwargs["harness"], True, latency_ms=2)
+
+    monkeypatch.setattr("argopinion.services.probe.probe_openai", fake_openai)
+    monkeypatch.setattr("argopinion.services.probe.probe_responses", fake_responses)
+    monkeypatch.setattr("argopinion.services.probe.probe_anthropic", fake_openai)
     monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda backend: f"tok-{backend}")
     res = MakiHarness().test_call()
     assert res.ok
     assert res.latency_ms == 2
-    assert [call[0] for call in calls] == [
-        "https://apps.inside.anl.gov/argoapi/v1",
-        "https://api.asksage.anl.gov/openai/v1",
+    assert [(call[0], call[1]) for call in calls] == [
+        ("openai", "https://apps.inside.anl.gov/argoapi/v1"),
+        ("responses", "https://api.asksage.anl.gov/openai/v1"),
     ]
     assert res.detail == "ok: argo/gpt6luna, asksage-openai/gpt-x"
 
@@ -435,6 +441,7 @@ def test_test_call_failure_is_reported_not_raised(isolated_home, monkeypatch):
         return TestResult("maki", False, detail=f"HTTP 401 from {base}")
 
     monkeypatch.setattr("argopinion.services.probe.probe_openai", fake_probe)
+    monkeypatch.setattr("argopinion.services.probe.probe_responses", fake_probe)
     monkeypatch.setattr("argopinion.services.probe.probe_anthropic", fake_probe)
     monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda backend: f"tok-{backend}")
     res = MakiHarness().test_call()

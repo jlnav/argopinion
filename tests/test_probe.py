@@ -2,7 +2,7 @@ import json
 
 import responses
 
-from argopinion.services.probe import probe_anthropic, probe_openai
+from argopinion.services.probe import probe_anthropic, probe_openai, probe_responses
 
 TOKEN = "sekrit-token-123"
 
@@ -49,3 +49,35 @@ def test_openai_success_and_401():
     responses.replace(responses.POST, "https://o.example/v1/chat/completions", status=401)
     r = probe_openai("https://o.example/v1", TOKEN, "gpt")
     assert not r.ok and "401" in r.detail and TOKEN not in r.detail
+
+
+@responses.activate
+def test_openai_retries_with_max_completion_tokens():
+    responses.post(
+        "https://o.example/v1/chat/completions",
+        status=400,
+        json={"error": {"message": "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."}},
+    )
+    responses.post(
+        "https://o.example/v1/chat/completions",
+        json={"choices": [{"message": {"content": "pong"}}]},
+    )
+    r = probe_openai("https://o.example/v1", TOKEN, "gpt_6_luna")
+    assert r.ok and r.detail == "pong"
+    assert len(responses.calls) == 2
+    assert json.loads(responses.calls[0].request.body)["max_tokens"] == 16
+    second_body = json.loads(responses.calls[1].request.body)
+    assert "max_tokens" not in second_body
+    assert second_body["max_completion_tokens"] == 16
+
+
+@responses.activate
+def test_responses_success():
+    responses.post(
+        "https://o.example/v1/responses",
+        json={"output": [{"content": [{"type": "output_text", "text": "pong"}]}]},
+    )
+    r = probe_responses("https://o.example/v1", TOKEN, "gpt_6_luna", harness="maki", backend="asksage")
+    assert r.ok and r.detail == "pong" and r.latency_ms is not None
+    req_body = json.loads(responses.calls[0].request.body)
+    assert req_body == {"model": "gpt_6_luna", "max_output_tokens": 16, "input": "Reply with pong."}
