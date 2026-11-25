@@ -11,8 +11,9 @@ from nicegui import run, ui
 from ... import config
 from ...data.catalog import Catalog, ProviderCatalog
 from ...services import discovery
+from ..components import model_card
 from ..components.key_form import format_refresh, status_chip
-from ..format import backend_label, backend_of
+from ..format import backend_label, backend_of, shorten
 from ..layout import frame
 
 PROVIDERS = ("argo", "asksage", "alcf")
@@ -46,7 +47,8 @@ def _provider_card(name: str, pc: ProviderCatalog | None) -> None:
                 "text-xs text-amber-8"
             )
         if status.error:
-            ui.label(f"Last error: {status.error}").classes("text-xs text-red-8")
+            with ui.label(f"Last error: {shorten(status.error, 140)}").classes("text-xs text-red-8 break-words w-full"):
+                ui.tooltip(str(status.error))
         connected = status.reachable and status.authenticated
         _card_button("Details" if connected else "Connect", "open_in_new" if connected else "key")
 
@@ -74,18 +76,23 @@ def _whats_new(catalog: Catalog) -> None:
                 "connected providers — this panel only shows cached data and won't invent a diff."
             ).classes("text-sm text-grey-7")
             return
-        counts: dict[str, int] = {}
+        shown = model_card.filter_models(models)  # same default view as the Models page
+        totals: dict[str, int] = {}
+        picks: dict[str, int] = {}
         for model in models:
-            counts[backend_of(model)] = counts.get(backend_of(model), 0) + 1
+            totals[backend_of(model)] = totals.get(backend_of(model), 0) + 1
+        for model in shown:
+            picks[backend_of(model)] = picks.get(backend_of(model), 0) + 1
         ui.label(
-            f"{len(models)} model(s) cached across {len(catalog.providers)} provider(s); "
-            f"last refresh {format_refresh(catalog.refreshed_at)}."
+            f"{len(shown)} recommended, tool-capable model(s) out of {len(models)} cached across "
+            f"{len(catalog.providers)} provider(s); last refresh {format_refresh(catalog.refreshed_at)}."
         ).classes("text-sm")
-        with ui.row().classes("gap-4"):
-            for backend, count in sorted(counts.items()):
-                with ui.column().classes("items-center"):
-                    ui.label(str(count)).classes("text-xl font-bold")
+        with ui.row().classes("gap-6"):
+            for backend in sorted(totals):
+                with ui.column().classes("items-center gap-0"):
+                    ui.label(str(picks.get(backend, 0))).classes("text-xl font-bold")
                     ui.label(backend_label(backend)).classes("text-xs text-grey-7")
+                    ui.label(f"of {totals[backend]} cached").classes("text-xs text-grey-6")
         ui.label(
             "Counts reflect the cached snapshot only. Per-model diffs appear in the "
             "refresh notification (added / removed / changed) after a Refresh Catalog."

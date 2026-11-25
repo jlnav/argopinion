@@ -15,5 +15,13 @@ def run(*, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, reload: bool = Fa
     """Launch the dashboard. Called by ``argopinion`` / ``argopinion start``."""
     from nicegui import ui
 
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        import sys
+
+        print(
+            f"WARNING: binding to {host!r}. The dashboard has no authentication and can rewrite "
+            "harness configs; anyone who can reach this port can use it.",
+            file=sys.stderr,
+        )
     create_app()
     ui.run(host=host, port=port, reload=reload, title="argopinion", show=False)

@@ -79,6 +79,23 @@ def _backend_models(catalog: Catalog, backend: str, cluster: str | None) -> list
     return out
 
 
+def offered_models(models: list, harness: str, *, show_all: bool, keep: str | None = None) -> list:
+    """Models worth offering for a harness.
+
+    Default = recommended AND tool-capable (the same set `models list` and sync use);
+    Claude Code additionally needs the Anthropic messages API. ``keep`` (the harness's
+    current model) is always included so the picker can show what is configured today.
+    """
+    def ok(m: Any) -> bool:
+        if show_all:
+            return True
+        if not (m.recommended and m.supports_tools):
+            return False
+        return harness != "claude-code" or _is_anthropic_ok(m)
+
+    return [m for m in models if ok(m) or (keep is not None and m.id == keep)]
+
+
 def _sort_models(models: list, harness: str) -> list:
     if harness == "claude-code":
         return sorted(models, key=lambda m: (not _is_anthropic_ok(m), not m.recommended, not m.supports_tools, m.id))
@@ -224,6 +241,7 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
             backend_sel = ui.select(list(BACKEND_LABELS), value="argo", label="Backend").classes("w-40")
             cluster_sel = ui.select(list(CLUSTERS), value=CLUSTERS[0], label="Cluster").classes("w-40")
             model_sel = ui.select({}, label="Model", with_input=True).classes("grow min-w-64")
+        show_all_sw = ui.switch("Show non-recommended / incompatible models", value=False)
 
         warning = ui.label("").classes("text-sm text-orange-9")
         warning.set_visibility(False)
@@ -231,9 +249,10 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
             ui.label("Cached catalog is empty — refresh the catalog from the header before applying.").classes(
                 "text-sm text-orange-9"
             )
-        ui.label("★ recommended · “tools” = tool support · ⚠ = no Anthropic API (Claude Code cannot use it)").classes(
-            "text-xs text-grey-6"
-        )
+        ui.label(
+            "Showing recommended, tool-capable models (Claude Code: also Anthropic-API compatible). "
+            "★ recommended · ⚠ = no Anthropic API (Claude Code cannot use it)"
+        ).classes("text-xs text-grey-6")
 
         def current_cluster() -> str | None:
             return cluster_sel.value if backend_sel.value == "alcf" else None
@@ -260,7 +279,10 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
 
         def refresh_models(keep: str | None = None) -> None:
             harness = harness_sel.value
-            models = _sort_models(_backend_models(catalog, backend_sel.value, current_cluster()), harness)
+            pool = _backend_models(catalog, backend_sel.value, current_cluster())
+            current = _adapter_current(harness)
+            keep_id = current.model if current and current.backend == backend_sel.value else None
+            models = _sort_models(offered_models(pool, harness, show_all=show_all_sw.value, keep=keep_id), harness)
             options = {m.id: _model_label(m, harness) for m in models}
             wanted = keep if keep is not None else model_sel.value
             if wanted not in options:
@@ -290,6 +312,7 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
         backend_sel.on_value_change(lambda _e: on_backend_change())
         cluster_sel.on_value_change(lambda _e: on_cluster_change())
         model_sel.on_value_change(lambda _e: update_warning())
+        show_all_sw.on_value_change(lambda _e: refresh_models())
 
         def selection() -> Selection | None:
             if not model_sel.value:
@@ -365,17 +388,9 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
 
                 async def confirm() -> None:
                     dialog.close()
-                    fresh = await run.io_bound(
-                        lambda: propagate.build_plan([harness], sel, catalog=_fresh_catalog())
-                    )
-                    fresh_item = fresh.items[0] if fresh.items else None
-                    if fresh_item is not None and fresh_item.error:
-                        ui.notify(f"Refusing to apply: {fresh_item.error}", type="negative", multi_line=True)
-                        return
-                    if fresh_item is not None and fresh_item.skipped:
-                        ui.notify(fresh_item.skipped, type="info")
-                        return
-                    results = await run.io_bound(propagate.apply, fresh)
+                    # Apply the very plan whose diff was shown: its recorded file hashes make
+                    # apply() refuse (instead of writing something unseen) if a config changed meanwhile.
+                    results = await run.io_bound(propagate.apply, plan)
                     _show_results_dialog(results, title=f"Apply — {harness}")
                     refresh = refresh_holder.get("render")
                     if refresh is not None:
@@ -409,13 +424,13 @@ def _sync_center_section(refresh_holder: dict) -> None:
                 return
             entries = registry.get("harnesses", [])
             if not entries:
-                with ui.card().classes("w-full items-center gap-2 p-6 bg-grey-1"):
+                with ui.card().classes("w-full items-center gap-2 p-6"):
                     ui.icon("sync_disabled", size="32px").classes("text-grey-5")
                     ui.label("No harnesses registered yet").classes("font-medium text-grey-8")
                     ui.label("Run a scan to detect installed harnesses, or add them from the CLI:").classes(
                         "text-sm text-grey-7"
                     )
-                    ui.label("argopinion harnesses scan").classes("font-mono text-xs bg-grey-2 px-2 py-1 rounded")
+                    ui.label("argopinion harnesses scan").classes("font-mono text-xs px-2 py-1 rounded border")
                 return
             try:
                 statuses = {s.name: s for s in detect_all()}
@@ -615,10 +630,13 @@ def _sync_center_section(refresh_holder: dict) -> None:
             )
             preview_box = ui.column().classes("w-full gap-2")
             gen = {"value": 0}
+            shown: dict[str, Any] = {"plan": None}
 
             async def refresh_preview() -> None:
                 gen["value"] += 1
                 current = gen["value"]
+                shown["plan"] = None
+                apply_btn.disable()  # never allow applying a plan the user has not seen
                 catalog_snapshot = fresh
                 plan = await run.io_bound(
                     lambda: propagate.build_plan(
@@ -626,11 +644,12 @@ def _sync_center_section(refresh_holder: dict) -> None:
                         catalog=catalog_snapshot,
                         prune=prune_cb.value,
                         prune_nonrecommended=prune_nr_cb.value,
-                        dry_run=True,
                     )
                 )
                 if current != gen["value"]:
                     return  # a newer refresh superseded this one
+                shown["plan"] = plan
+                apply_btn.set_enabled(plan.has_changes)
                 preview_box.clear()
                 with preview_box:
                     for item in plan.items:
@@ -654,23 +673,17 @@ def _sync_center_section(refresh_holder: dict) -> None:
 
             prune_cb.on_value_change(lambda _e: refresh_preview())
             prune_nr_cb.on_value_change(lambda _e: refresh_preview())
-            await refresh_preview()
 
             ui.label(
                 "Each written file is backed up first (<name>.bak.<timestamp>). After sync you can undo everything with “Undo Last Sync”."
             ).classes("text-xs text-grey-7")
 
             async def confirm() -> None:
-                prune, prune_nr = prune_cb.value, prune_nr_cb.value
+                plan = shown["plan"]
+                if plan is None:
+                    ui.notify("Preview is still loading — try again in a moment.", type="warning")
+                    return
                 dialog.close()
-                plan = await run.io_bound(
-                    lambda: propagate.build_plan(
-                        names,
-                        catalog=_fresh_catalog(),
-                        prune=prune,
-                        prune_nonrecommended=prune_nr,
-                    )
-                )
                 failed = [(item.name, item.error) for item in plan.items if item.error]
                 results = await run.io_bound(propagate.apply, plan)
                 _show_results_dialog(results, title="Sync results", extra_errors=failed)
@@ -679,8 +692,10 @@ def _sync_center_section(refresh_holder: dict) -> None:
             with ui.row().classes("w-full justify-end gap-2 pt-2"):
                 ui.button("Cancel", on_click=dialog.close).props("flat")
                 apply_btn = ui.button("Sync now", icon="sync", color="primary")
+                apply_btn.disable()
                 apply_btn.on_click(confirm)
         dialog.open()
+        await refresh_preview()
 
     async def on_undo() -> None:
         try:

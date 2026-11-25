@@ -181,16 +181,17 @@ def _render_browser(
     ).classes("w-full")
     table.add_slot(
         "body-cell-backend",
-        '<q-badge :color="props.row.backend_color" :title="\'Backend: \' + props.row.backend">'
-        "{{ props.row.backend }}</q-badge>",
+        '<q-td :props="props"><q-badge :color="props.row.backend_color" '
+        ':title="\'Backend: \' + props.row.backend">{{ props.row.backend }}</q-badge></q-td>',
     )
     table.add_slot(
         "body-cell-caps",
-        '<span class="whitespace-nowrap" :title="props.row.caps_title">{{ props.row.caps }}</span>',
+        '<q-td :props="props"><span class="whitespace-nowrap" :title="props.row.caps_title">'
+        "{{ props.row.caps }}</span></q-td>",
     )
     table.add_slot(
         "body-cell-rec",
-        '<span :title="props.row.rec_title">{{ props.row.rec }}</span>',
+        '<q-td :props="props"><span :title="props.row.rec_title">{{ props.row.rec }}</span></q-td>',
     )
 
     empty_hint = ui.label(

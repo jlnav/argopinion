@@ -113,8 +113,9 @@ def connect_alcf(cluster: str | None = None) -> ConnectResult:
 
 def connect_all(cluster: str | None = None, *, argo_username: str | None = None, asksage_key: str | None = None) -> dict[str, ConnectResult]:
     """Best-effort connect-all for UI; callers decide whether missing inputs are errors."""
+    key = (asksage_key or "").strip() or secrets.get_key("asksage") or ""
     return {
         "argo": connect_argo(argo_username),
-        "asksage": connect_asksage(asksage_key or ""),
+        "asksage": connect_asksage(key),
         "alcf": connect_alcf(cluster),
     }

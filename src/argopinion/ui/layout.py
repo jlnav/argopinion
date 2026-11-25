@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -36,7 +37,7 @@ def _status_dot(status) -> None:
     }[status_color(status)]
     with ui.element("span").classes("inline-flex items-center gap-1"):
         ui.element("span").style(f"display:inline-block;width:9px;height:9px;border-radius:9999px;background:{color}")
-        ui.label(status.provider).classes("text-xs text-grey-7")
+        ui.label(status.provider).classes("text-xs text-white")
         with ui.tooltip():
             ui.label(status_label(status) + (f" — {status.error}" if getattr(status, "error", None) else ""))
 
@@ -68,6 +69,7 @@ def frame(title: str, *, active: str = "") -> Iterator[None]:
                         parts.append(f"{len(diff.changed)} changed")
                     ui.notify("Catalog refreshed" + (f" ({', '.join(parts)})" if parts else " (no changes)"),
                               type="positive")
+                    await asyncio.sleep(1.2)  # let the toast be read before the page re-renders
                     ui.navigate.reload()
                 except Exception as exc:  # noqa: BLE001 - refresh should never crash the page
                     ui.notify(f"Refresh failed: {exc}", type="negative", multi_line=True)
@@ -78,7 +80,7 @@ def frame(title: str, *, active: str = "") -> Iterator[None]:
             with ui.tooltip():
                 ui.label("Refresh catalog")
 
-    with ui.left_drawer(top_corner=True, bottom_corner=True).classes("bg-grey-1 p-3"):
+    with ui.left_drawer(top_corner=True, bottom_corner=True).classes("p-3"):
         ui.label("ANL AI").classes("text-xs uppercase tracking-wide text-grey-6 px-2")
         for label, path in NAV_ITEMS:
             key = label.lower()
@@ -94,12 +96,11 @@ def frame(title: str, *, active: str = "") -> Iterator[None]:
                 label,
                 icon=icon,
                 on_click=lambda path=path: ui.navigate.to(path),
-            ).props("flat align=left").classes(
-                "w-full justify-start rounded px-2 py-2 "
-                + ("bg-blue-2 text-blue-10" if active_item else "text-grey-9")
+            ).props("unelevated color=primary align=left" if active_item else "flat align=left").classes(
+                "w-full justify-start rounded px-2 py-2"
             )
 
-    with ui.footer().classes("justify-between px-4 py-2 text-xs text-grey-6"):
+    with ui.footer().classes("justify-between px-4 py-2 text-xs text-white opacity-80"):
         ui.label(f"argopinion {__version__}")
         ui.label("Tokens stay in your keychain · harness configs are backed up before writing")
 

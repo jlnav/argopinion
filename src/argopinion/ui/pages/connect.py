@@ -27,11 +27,18 @@ def _load_settings() -> tuple[config.Settings, str | None]:
         return config.Settings(), f"Could not read settings ({exc}); showing defaults."
 
 
+ALL_CLUSTERS = "all"
+
+
 def _default_cluster(settings: config.Settings) -> str:
-    for cluster in settings.alcf_clusters:
-        if cluster in CLUSTER_CHOICES:
-            return cluster
-    return CLUSTER_CHOICES[0]
+    """Preselect a single cluster only if that is all the user has configured."""
+    configured = [c for c in settings.alcf_clusters if c in CLUSTER_CHOICES]
+    return configured[0] if len(configured) == 1 else ALL_CLUSTERS
+
+
+def _cluster_arg(value: str | None) -> str | None:
+    """Map the select value to connect_alcf's argument (None = every known cluster)."""
+    return None if not value or value == ALL_CLUSTERS else value
 
 
 def _argo_card(settings: config.Settings) -> ui.input:
@@ -89,14 +96,16 @@ def _alcf_card(settings: config.Settings) -> ui.select:
             "No token here — ALCF tokens are managed by alcf-tokens and read from your environment. "
             "argopinion never stores them."
         ).classes("text-xs text-grey-7")
-        cluster = ui.select(CLUSTER_CHOICES, value=_default_cluster(settings), label="Cluster").props(
-            "outlined dense"
-        )
+        cluster = ui.select(
+            {ALL_CLUSTERS: "All clusters", **{c: c for c in CLUSTER_CHOICES}},
+            value=_default_cluster(settings),
+            label="Cluster",
+        ).props("outlined dense").classes("w-48")
         result_box = ui.column().classes("w-full")
 
         async def connect() -> None:
             result_box.clear()
-            result = await run.io_bound(connect_alcf, cluster.value)
+            result = await run.io_bound(connect_alcf, _cluster_arg(cluster.value))
             show_result(result_box, result)
             ui.notify(result.message, type="positive" if result.ok else "negative", multi_line=True)
 
@@ -145,8 +154,8 @@ def _connect_all_card(argo: ui.input, asksage: ui.input, alcf: ui.select) -> Non
     with ui.card().classes("p-4 gap-2 w-full"):
         ui.label("Connect all providers").classes("text-lg font-semibold")
         ui.label(
-            "Runs each provider's connect flow with the values above. "
-            "A missing AskSage key or ALCF token is reported per provider, not fatal."
+            "Runs each provider's connect flow with the values above. A key already stored for "
+            "AskSage is reused when the field is empty. Missing credentials are reported per provider."
         ).classes("text-xs text-grey-7")
         results_box = ui.column().classes("w-full gap-1")
 
@@ -154,7 +163,7 @@ def _connect_all_card(argo: ui.input, asksage: ui.input, alcf: ui.select) -> Non
             results_box.clear()
             results = await run.io_bound(
                 connect_all,
-                alcf.value,
+                _cluster_arg(alcf.value),
                 argo_username=argo.value or None,
                 asksage_key=asksage.value or None,
             )

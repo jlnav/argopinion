@@ -28,3 +28,19 @@ def test_format_helpers():
     assert status_label(SimpleNamespace(reachable=True, authenticated=True)) == "connected"
     assert status_label(SimpleNamespace(reachable=True, authenticated=False)) == "auth needed"
     assert status_label(SimpleNamespace(reachable=False, authenticated=False)) == "unreachable"
+
+
+def test_human_context_whole_millions():
+    from argopinion.ui.format import human_context
+
+    assert human_context(1_000_000) == "1M"
+    assert human_context(2_000_000) == "2M"
+    assert human_context(1_048_576) == "1M"
+
+
+def test_shorten_collapses_and_truncates():
+    from argopinion.ui.format import shorten
+
+    assert shorten("a\n  b") == "a b"
+    assert shorten("x" * 300, 20).endswith("…") and len(shorten("x" * 300, 20)) == 20
+    assert shorten(None) == ""

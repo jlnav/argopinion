@@ -47,10 +47,16 @@ def human_context(n: int | None) -> str:
     if not n:
         return "—"
     if n >= 1_000_000:
-        return f"{n / 1_000_000:.1f}M".rstrip("0").rstrip(".")
+        return f"{round(n / 1_000_000, 1):g}M"
     if n >= 1_000:
         return f"{n / 1_000:.0f}k"
     return str(n)
+
+
+def shorten(text: str | None, n: int = 160) -> str:
+    """Collapse whitespace and truncate long error text for cards."""
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
 
 
 def money(value: float | None) -> str:
