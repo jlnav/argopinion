@@ -231,7 +231,7 @@ def _show_results_dialog(results: list[SyncResult], *, title: str, extra_errors:
 
 def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
     with ui.card().classes("w-full"):
-        ui.label("Active Harness Switcher").classes("text-lg font-semibold")
+        ui.label("Default Model Switcher").classes("text-lg font-semibold")
         ui.label(
             "Point one harness at a backend + model. Changes are first previewed."
         ).classes("text-sm text-grey-7")

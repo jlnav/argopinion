@@ -80,7 +80,7 @@ async def test_every_page_renders_with_empty_cache(isolated_home):
     async with user_simulation() as user:
         _register_pages()
         for path, text in [("/", "Overview"), ("/connect", "Connect all providers"),
-                           ("/models", "No models saved yet"), ("/harnesses", "Active Harness Switcher"),
+                           ("/models", "No models saved yet"), ("/harnesses", "Default Model Switcher"),
                            ("/recommend", "not implemented")]:
             await user.open(path)
             await user.should_see(text)
