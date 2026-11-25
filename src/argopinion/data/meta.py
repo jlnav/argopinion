@@ -19,7 +19,6 @@ import os
 import re
 import tempfile
 import time
-from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -34,7 +33,7 @@ log = logging.getLogger(__name__)
 AA_API_KEY_ENV = "ANLAI_AA_API_KEY"
 AA_MODELS_URL = "https://artificialanalysis.ai/api/v2/language/models/free"
 _AA_MAX_PAGES = 50
-_META_FIELDS = ("display_name", "released", "price_in", "price_out", "aa_score", "context_length", "recommended")
+_META_FIELDS = ("display_name", "price_in", "price_out", "aa_score", "context_length", "recommended")
 
 
 def _key(model_id: str) -> str:
@@ -152,16 +151,6 @@ def load_meta() -> dict[str, dict[str, Any]]:
     return {k: _merge_entries(v) for k, v in _load_variants().items()}
 
 
-def _parse_released(value: Any) -> datetime | None:
-    if not value:
-        return None
-    try:
-        dt = datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt
-
-
 def _select_entry(entries: list[dict[str, Any]] | None, backend: str | None) -> dict[str, Any] | None:
     """Pick the entry matching ``backend``; universal (backend-less) entries are the fallback.
 
@@ -181,8 +170,8 @@ def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
     """Merge curated metadata into provider-supplied ``ModelInfo``s. Mutates and returns ``models``.
 
     The bundled/AA meta is the source of truth for its own fields — ``display_name``,
-    ``context_length``, ``price_in``/``price_out``, ``aa_score``, ``released`` (→ ``created``)
-    and ``recommended`` — so meta values override provider values whenever present (meta is
+    ``context_length``, ``price_in``/``price_out``, ``aa_score`` and ``recommended`` —
+    so meta values override provider values whenever present (meta is
     curated). Provider-derived fields (``supports_tools``, ``supports_vision`` and anything
     not carried by meta) are kept from the provider. Lookup is by normalized id scoped to
     the model's backend (``provider`` prefix, e.g. ``asksage-openai`` → ``asksage``); entries
@@ -209,9 +198,6 @@ def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
         aa_score = _to_float(entry.get("aa_score"))
         if aa_score is not None:
             m.aa_score = aa_score
-        released = _parse_released(entry.get("released"))
-        if released is not None:
-            m.created = released
         if entry.get("recommended") is not None:
             m.recommended = bool(entry["recommended"])
     return models

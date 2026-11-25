@@ -77,9 +77,6 @@ def test_models_list_sorts(runner, cached):
     assert _model_order(res.output)[:2] == ["claudeopus4", "gpt-4o"]
     assert "Anth" in res.output and "alcf/sophia" in res.output and "128k" in res.output
 
-    res = runner.invoke(cli, ["models", "list", "--sort", "newest"])
-    assert _model_order(res.output)[:2] == ["gpt-oss-120b", "gpt-4o"]
-
     res = runner.invoke(cli, ["models", "list", "--sort", "cheapest", "--all", "--include-non-tools"])
     order = _model_order(res.output)
     assert order.index("gpt-4o") > order.index("llama-8b")

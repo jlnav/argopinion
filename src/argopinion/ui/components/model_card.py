@@ -15,7 +15,6 @@ Missing values are always rendered as ``—``; no data is ever invented.
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
 from typing import Any
 
 from ...providers.base import ModelInfo
@@ -27,7 +26,6 @@ from ..format import (
     human_context,
     money,
     provider_label,
-    short_date,
 )
 
 MAX_COMPARE = 3
@@ -35,7 +33,6 @@ PAGE_SIZE = 25
 
 SORT_OPTIONS: list[tuple[str, str]] = [
     ("strongest", "Strongest (AA score)"),
-    ("newest", "Newest (release date)"),
     ("cheapest", "Cheapest (input $/1M)"),
     ("most-expensive", "Most expensive (input $/1M)"),
 ]
@@ -68,22 +65,11 @@ def input_price(model: ModelInfo) -> float | None:
     return 0.0 if model.is_free else None
 
 
-def _timestamp(value: datetime | None) -> float | None:
-    if value is None:
-        return None
-    if value.tzinfo is None:  # naive datetimes in cache are UTC
-        value = value.replace(tzinfo=UTC)
-    return value.timestamp()
-
-
 def sort_models(models: list[ModelInfo], sort: str) -> list[ModelInfo]:
     """Sort models; missing keys always sort last, ties break by model id."""
     models = list(models)
 
     def key(m: ModelInfo) -> tuple:
-        if sort == "newest":
-            ts = _timestamp(m.created)
-            return (ts is None, -(ts or 0.0), m.id)
         if sort == "cheapest":
             price = input_price(m)
             return (price is None, price if price is not None else 0.0, m.id)
@@ -198,7 +184,6 @@ def table_row(model: ModelInfo) -> dict[str, str]:
         "price_in": price_text(model.price_input_per_mtok, is_free=model.is_free),
         "price_out": price_text(model.price_output_per_mtok, is_free=model.is_free),
         "aa": aa_text(model),
-        "released": short_date(model.created),
         "rec": "★" if model.recommended else "",
         "rec_title": "Recommended pick" if model.recommended else "Not recommended",
     }
@@ -225,7 +210,6 @@ def compare_rows(models: list[ModelInfo]) -> list[tuple[str, list[str]]]:
         ("Tools", col(lambda m: yes_no(m.supports_tools))),
         ("Vision", col(lambda m: yes_no(m.supports_vision))),
         ("Recommended", col(lambda m: "★ yes" if m.recommended else "no")),
-        ("Released", col(lambda m: short_date(m.created))),
     ]
 
 
@@ -255,7 +239,6 @@ def detail_fields(model: ModelInfo) -> list[tuple[str, str]]:
         ("Free tier", yes_no(model.is_free)),
         ("AA score", aa_text(model)),
         ("Recommended", "★ yes" if model.recommended else "no"),
-        ("Released", short_date(model.created)),
     ]
 
 

@@ -84,7 +84,7 @@ def _whats_new(catalog: Catalog) -> None:
         for model in shown:
             picks[backend_of(model)] = picks.get(backend_of(model), 0) + 1
         ui.label(
-            f"{len(shown)} recommended, tool-capable model(s) out of {len(models)} cached "
+            f"{len(shown)} recommended models out of {len(models)} saved "
             f"across {len(catalog.providers)} providers; last refresh {format_refresh(catalog.refreshed_at)}."
         ).classes("text-sm")
         with ui.row().classes("gap-6"):

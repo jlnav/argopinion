@@ -44,7 +44,7 @@ def _cluster_arg(value: str | None) -> str | None:
 def _argo_card(settings: config.Settings) -> ui.input:
     with ui.card().classes("p-4 gap-2 w-full"):
         ui.label("Argo").classes("text-lg font-semibold")
-        ui.label("ANL Argo gateway. Your username is not a secret and is stored in config.toml.").classes(
+        ui.label("ANL Argo gateway.").classes(
             "text-xs text-grey-7"
         )
         username = ui.input(
@@ -93,8 +93,7 @@ def _alcf_card(settings: config.Settings) -> ui.select:
     with ui.card().classes("p-4 gap-2 w-full"):
         ui.label("ALCF").classes("text-lg font-semibold")
         ui.label(
-            "No token here — ALCF tokens are managed by alcf-tokens and read from your environment. "
-            "argopinion never stores them."
+            "No token here. ALCF tokens are managed externally."
         ).classes("text-xs text-grey-7")
         cluster = ui.select(
             {ALL_CLUSTERS: "All clusters", **{c: c for c in CLUSTER_CHOICES}},
@@ -143,19 +142,14 @@ def _enabled_providers_card(settings: config.Settings, settings_error: str | Non
                     )
         else:
             ui.label("None — nothing enabled in config yet.").classes("text-sm text-grey-7")
-        ui.label(
-            "Storage: AskSage keys live in the OS keychain (keyring, 0600 file fallback); "
-            "ALCF tokens via alcf-tokens (never stored by argopinion); "
-            "Argo's username is stored in config.toml and is not secret."
-        ).classes("text-xs text-grey-7")
+
 
 
 def _connect_all_card(argo: ui.input, asksage: ui.input, alcf: ui.select) -> None:
     with ui.card().classes("p-4 gap-2 w-full"):
         ui.label("Connect all providers").classes("text-lg font-semibold")
         ui.label(
-            "Runs each provider's connect flow with the values above. A key already stored for "
-            "AskSage is reused when the field is empty. Missing credentials are reported per provider."
+            "Connects to each provider above."
         ).classes("text-xs text-grey-7")
         results_box = ui.column().classes("w-full gap-1")
 

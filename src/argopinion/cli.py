@@ -49,7 +49,7 @@ from .harnesses.base import Selection
 from .services import discovery, propagate
 from .utils import secrets
 
-SORT_CHOICES = ["newest", "strongest", "cheapest", "most-expensive"]
+SORT_CHOICES = ["strongest", "cheapest", "most-expensive"]
 BACKENDS = ["argo", "asksage", "alcf"]
 CLUSTERS = ["sophia", "minerva", "tara", "metis"]
 
@@ -429,10 +429,6 @@ def _fmt_price(m: Any) -> str:
     return f"{f(pi)}/{f(po)}"
 
 
-def _fmt_date(d: datetime | None) -> str:
-    return d.date().isoformat() if d else "-"
-
-
 def _flags(m: Any) -> str:
     return ("T" if m.supports_tools else "-") + ("V" if m.supports_vision else "-")
 
@@ -445,25 +441,20 @@ def _row(m: Any) -> list[str]:
         _flags(m),
         _fmt_price(m),
         "-" if m.aa_score is None else f"{m.aa_score:g}",
-        _fmt_date(m.created),
         "✓" if m.metadata.get("anthropic_ok") else "",
     ]
 
 
-_HEADERS = ["Model", "Backend", "Ctx", "T/V", "$in/$out", "AA", "Released", "Anth"]
+_HEADERS = ["Model", "Backend", "Ctx", "T/V", "$in/$out", "AA", "Anth"]
 
 
 def _sort_models(items: list[Any], sort: str) -> list[Any]:
-    def ts(m: Any) -> float | None:
-        return m.created.timestamp() if m.created else None
-
     def price(m: Any) -> float | None:
         if m.price_input_per_mtok is not None:
             return m.price_input_per_mtok
         return 0.0 if m.is_free else None
 
     key_fn, desc = {
-        "newest": (ts, True),
         "strongest": (lambda m: m.aa_score, True),
         "cheapest": (price, False),
         "most-expensive": (price, True),
@@ -482,7 +473,7 @@ def models():
 
 @models.command("list")
 @click.option("--sort", type=click.Choice(SORT_CHOICES), default="strongest",
-              help="README catalog sorts: newest | strongest | cheapest | most-expensive.")
+              help="Sort by strength or input price.")
 @click.option("--free-only", is_flag=True, help="Restrict to free-tier models (AskSage/ALCF).")
 @click.option("--backend", type=click.Choice(BACKENDS), default=None, help="Only this backend.")
 @click.option("--all", "show_all", is_flag=True,
@@ -535,7 +526,6 @@ def models_compare(model_ids: tuple[str, ...]):
         ("$out / 1M", lambda m: "-" if m.price_output_per_mtok is None else f"${m.price_output_per_mtok:g}"),
         ("Free", lambda m: "yes" if m.is_free else "no"),
         ("AA score", lambda m: "-" if m.aa_score is None else f"{m.aa_score:g}"),
-        ("Released", lambda m: _fmt_date(m.created)),
         ("Anthropic", lambda m: "yes" if m.metadata.get("anthropic_ok") else "no"),
     ]
     headers = ["", *[m.id for m in found]]

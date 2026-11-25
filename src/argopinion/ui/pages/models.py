@@ -32,7 +32,6 @@ TABLE_COLUMNS = [
     {"name": "price_in", "label": "$ In /1M", "field": "price_in", "align": "right"},
     {"name": "price_out", "label": "$ Out /1M", "field": "price_out", "align": "right"},
     {"name": "aa", "label": "AA", "field": "aa", "align": "right"},
-    {"name": "released", "label": "Released", "field": "released", "align": "left"},
     {"name": "rec", "label": "★", "field": "rec", "align": "center"},
 ]
 

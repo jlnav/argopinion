@@ -90,7 +90,7 @@ async def test_overview_counts_match_models_default_view(cached):
     async with user_simulation() as user:
         _register_pages()
         await user.open("/")
-        await user.should_see("3 recommended, tool-capable model(s) out of 5 cached")
+        await user.should_see("3 recommended models out of 5 saved")
 
 
 async def test_models_default_view_hides_non_recommended_and_non_tools(cached):

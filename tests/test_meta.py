@@ -58,7 +58,7 @@ def test_merge_meta_is_source_of_truth_for_curated_fields(monkeypatch):
     # curated meta wins for its own fields, even over provider-supplied values
     assert (m.display_name, m.context_length, m.price_input_per_mtok,
             m.price_output_per_mtok, m.aa_score) == ("Static", 131072, 9.0, 9.0, 9.0)
-    assert m.created == datetime(2025, 8, 5, tzinfo=UTC)
+    assert m.created == provided
     assert m.recommended is True
     # provider-derived fields are kept from the provider
     assert m.supports_tools is True and m.supports_vision is True
@@ -69,7 +69,7 @@ def test_merge_meta_is_source_of_truth_for_curated_fields(monkeypatch):
     assert empty.context_length == 131072
     assert empty.price_input_per_mtok == 9.0 and empty.price_output_per_mtok == 9.0
     assert empty.aa_score == 9.0
-    assert empty.created == datetime(2025, 8, 5, tzinfo=UTC)
+    assert empty.created is None
     assert empty.recommended is True
 
 
@@ -180,14 +180,12 @@ def test_non_numeric_context_length_skipped(monkeypatch):
     assert m.context_length is None
 
 
-def test_missing_created_filled_from_released(monkeypatch):
-    monkeypatch.setattr(meta, "_load_bundled", lambda: {
-        "gptx": [{"released": "2025-08-05", "backends": ["alcf"]}],
-    })
-    m = _model("gpt-x")
+def test_released_metadata_no_longer_sets_model_created(monkeypatch):
+    monkeypatch.setattr(meta, "_load_variants", lambda: {"gptx": [{"released": "2025-08-05", "backends": ["alcf"]}]})
+    m = _model("gptx", provider="alcf")
     assert m.created is None
     meta.merge_meta([m])
-    assert m.created == datetime(2025, 8, 5, tzinfo=UTC)
+    assert m.created is None
 
 
 def test_universal_entry_matches_any_backend(monkeypatch):
