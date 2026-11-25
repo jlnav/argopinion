@@ -126,7 +126,7 @@ def _render_empty_state(state: dict[str, Any], refresh: RefreshFn) -> None:
         "w-full items-center gap-3 rounded-lg border border-dashed border-grey-5 p-10 text-center"
     ):
         ui.icon("table_view", size="48px").classes("text-grey-5")
-        ui.label("No models cached yet").classes("text-xl font-semibold")
+        ui.label("No models saved yet").classes("text-xl font-semibold")
         ui.label(
             "The local catalog is empty, so there is nothing to show yet. Fetch it once, then come back:"
         ).classes("text-grey-7")
@@ -147,7 +147,7 @@ def _render_browser(
 ) -> None:
     with ui.row().classes("w-full items-center justify-between gap-4 flex-wrap"):
         ui.label(
-            f"{len(state['models'])} models cached · refreshed {_fmt_refreshed(state['refreshed_at'])}"
+            f"{len(state['models'])} models saved · refreshed {_fmt_refreshed(state['refreshed_at'])}"
         ).classes("text-sm text-grey-7")
         refresh_btn = ui.button("Refresh", icon="refresh", on_click=refresh).props("flat dense no-caps")
         state["refresh_btn"] = refresh_btn

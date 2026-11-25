@@ -347,17 +347,9 @@ class MakiHarness:
         return warnings
 
     def test_call(self) -> TestResult:
-        """Protocol-agnostic smoke test: ``GET {base_url}/models`` on each managed block.
+        """Run a one-token completion against every managed provider block."""
 
-        Every endpoint behind a managed block serves a model index there, so this
-        works regardless of the wire protocol the block declares (maki writes
-        ``openai-responses`` for asksage-openai, which the chat-completions probe
-        cannot speak). The block's own ``base_url`` is probed; falls back to the
-        catalog ``opencode_base`` when the block omits it.
-        """
-        import time
-
-        from ..providers._http import ProviderError, get_json
+        from ..services.probe import probe_anthropic, probe_openai
         from ..utils.secrets import resolve_token
 
         try:
@@ -383,20 +375,24 @@ class MakiHarness:
         latencies: list[float] = []
         for ep, mid, base in eps:
             token = resolve_token(ep.backend)  # type: ignore[arg-type]
-            headers = {"x-api-key": token} if (token and ep.auth_style == "x-api-key") else None
-            url = f"{base}/models"
-            start = time.perf_counter()
-            try:
-                get_json(url, token=token, headers=headers, timeout=10)
-            except ProviderError as e:
-                detail = str(e).replace(token, "***") if token else str(e)
-                failures.append(f"{ep.opencode_id}/{mid}: {detail}")
+            if ep.protocol == "anthropic":
+                anthropic_base = base.removesuffix("/v1")
+                if anthropic_base.endswith("/server/anthropic"):
+                    anthropic_base = anthropic_base.removesuffix("/server")
+                result = probe_anthropic(
+                    anthropic_base, token, mid, auth_style=ep.auth_style,
+                    harness=self.name, backend=ep.backend, timeout=10,
+                )
+            else:
+                result = probe_openai(
+                    base, token, mid, auth_style=ep.auth_style,
+                    harness=self.name, backend=ep.backend, timeout=10,
+                )
+            if not result.ok:
+                failures.append(f"{ep.opencode_id}/{mid}: {result.detail}")
                 continue
-            except Exception as e:  # noqa: BLE001 - never raise out of a probe
-                detail = str(e).replace(token, "***") if token else str(e)
-                failures.append(f"{ep.opencode_id}/{mid}: {detail}")
-                continue
-            latencies.append((time.perf_counter() - start) * 1000)
+            if result.latency_ms is not None:
+                latencies.append(result.latency_ms)
             successes.append(f"{ep.opencode_id}/{mid}")
         if failures:
             return TestResult(self.name, False, detail="; ".join(failures), backend=None, model=None)

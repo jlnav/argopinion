@@ -19,8 +19,8 @@ def test_anthropic_success_x_api_key():
     assert req.headers["anthropic-version"] == "2023-06-01"
     assert req.headers["x-api-key"] == TOKEN
     assert req.headers["Authorization"] == f"Bearer {TOKEN}"
-    assert json.loads(req.body) == {"model": "claude-x", "max_tokens": 1,
-                                    "messages": [{"role": "user", "content": "ping"}]}
+    assert json.loads(req.body) == {"model": "claude-x", "max_tokens": 16,
+                                    "messages": [{"role": "user", "content": "Reply with pong."}]}
 
 
 @responses.activate
@@ -44,7 +44,7 @@ def test_openai_success_and_401():
                    json={"choices": [{"message": {"content": "hi" * 300}}]})
     r = probe_openai("https://o.example/v1", TOKEN, "gpt")
     assert r.ok and len(r.detail) == 200
-    assert json.loads(responses.calls[0].request.body)["max_tokens"] == 1
+    assert json.loads(responses.calls[0].request.body)["max_tokens"] == 16
 
     responses.replace(responses.POST, "https://o.example/v1/chat/completions", status=401)
     r = probe_openai("https://o.example/v1", TOKEN, "gpt")

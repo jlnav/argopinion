@@ -51,7 +51,7 @@ def frame(title: str, *, active: str = "") -> Iterator[None]:
     with ui.header(elevated=True).classes("items-center justify-between px-4 py-2"):
         with ui.row().classes("items-center gap-3"):
             ui.label("argopinion").classes("text-xl font-bold text-white")
-            ui.label("ANL model picking, without the research").classes("text-xs text-blue-1")
+            ui.label("ANL model picking.").classes("text-xs text-blue-1")
         with ui.row().classes("items-center gap-3"):
             for status in _cached_statuses():
                 _status_dot(status)

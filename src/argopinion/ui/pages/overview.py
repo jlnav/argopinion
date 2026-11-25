@@ -40,7 +40,7 @@ def _provider_card(name: str, pc: ProviderCatalog | None) -> None:
             return
         model_count = status.models_count or (len(pc.models) if pc else 0)
         refreshed = pc.refreshed_at if pc else None
-        ui.label(f"Models cached: {model_count}").classes("text-sm")
+        ui.label(f"Models saved: {model_count}").classes("text-sm")
         ui.label(f"Last refresh: {format_refresh(refreshed)}").classes("text-xs text-grey-7")
         if pc and pc.stale:
             ui.label("Stale — showing last-known-good data; refresh to retry.").classes(
@@ -72,8 +72,8 @@ def _whats_new(catalog: Catalog) -> None:
         models = catalog.all_models()
         if not models:
             ui.label(
-                "No cached catalog yet. Use Refresh Catalog to fetch models from your "
-                "connected providers — this panel only shows cached data and won't invent a diff."
+                "No saved catalog yet. Use Refresh Catalog to fetch models from your "
+                "connected providers."
             ).classes("text-sm text-grey-7")
             return
         shown = model_card.filter_models(models)  # same default view as the Models page
@@ -84,8 +84,8 @@ def _whats_new(catalog: Catalog) -> None:
         for model in shown:
             picks[backend_of(model)] = picks.get(backend_of(model), 0) + 1
         ui.label(
-            f"{len(shown)} recommended, tool-capable model(s) out of {len(models)} cached across "
-            f"{len(catalog.providers)} provider(s); last refresh {format_refresh(catalog.refreshed_at)}."
+            f"{len(shown)} recommended, tool-capable model(s) out of {len(models)} cached "
+            f"across {len(catalog.providers)} providers; last refresh {format_refresh(catalog.refreshed_at)}."
         ).classes("text-sm")
         with ui.row().classes("gap-6"):
             for backend in sorted(totals):
@@ -94,7 +94,7 @@ def _whats_new(catalog: Catalog) -> None:
                     ui.label(backend_label(backend)).classes("text-xs text-grey-7")
                     ui.label(f"of {totals[backend]} cached").classes("text-xs text-grey-6")
         ui.label(
-            "Counts reflect the cached snapshot only. Per-model diffs appear in the "
+            "Counts are a snapshot. Per-model diffs appear in the "
             "refresh notification (added / removed / changed) after a Refresh Catalog."
         ).classes("text-xs text-grey-7")
 

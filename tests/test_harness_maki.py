@@ -405,35 +405,37 @@ def _managed_config(isolated_home):
     return path
 
 
-def test_test_call_probes_models_endpoint(isolated_home, monkeypatch):
+def test_test_call_probes_completion_endpoint(isolated_home, monkeypatch):
     _managed_config(isolated_home)
     calls = []
 
-    def fake_get_json(url, *, token=None, headers=None, timeout=5):
-        calls.append({"url": url, "token": token, "headers": headers})
-        return {"data": [{"id": "m"}]}
+    def fake_probe(base, token, model, **kwargs):
+        calls.append((base, token, model, kwargs))
+        from argopinion.harnesses.base import TestResult
+        return TestResult(kwargs["harness"], True, latency_ms=2)
 
-    monkeypatch.setattr("argopinion.providers._http.get_json", fake_get_json)
+    monkeypatch.setattr("argopinion.services.probe.probe_openai", fake_probe)
+    monkeypatch.setattr("argopinion.services.probe.probe_anthropic", fake_probe)
     monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda backend: f"tok-{backend}")
     res = MakiHarness().test_call()
     assert res.ok
-    assert res.latency_ms is not None
-    assert [c["url"] for c in calls] == [
-        "https://apps.inside.anl.gov/argoapi/v1/models",
-        "https://api.asksage.anl.gov/openai/v1/models",
+    assert res.latency_ms == 2
+    assert [call[0] for call in calls] == [
+        "https://apps.inside.anl.gov/argoapi/v1",
+        "https://api.asksage.anl.gov/openai/v1",
     ]
     assert res.detail == "ok: argo/gpt6luna, asksage-openai/gpt-x"
 
 
 def test_test_call_failure_is_reported_not_raised(isolated_home, monkeypatch):
-    from argopinion.providers._http import ProviderError
-
     _managed_config(isolated_home)
 
-    def fake_get_json(url, *, token=None, headers=None, timeout=5):
-        raise ProviderError("auth", f"HTTP 401 from {url} (token={token})", 401)
+    def fake_probe(base, token, model, **kwargs):
+        from argopinion.harnesses.base import TestResult
+        return TestResult("maki", False, detail=f"HTTP 401 from {base}")
 
-    monkeypatch.setattr("argopinion.providers._http.get_json", fake_get_json)
+    monkeypatch.setattr("argopinion.services.probe.probe_openai", fake_probe)
+    monkeypatch.setattr("argopinion.services.probe.probe_anthropic", fake_probe)
     monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda backend: f"tok-{backend}")
     res = MakiHarness().test_call()
     assert not res.ok
@@ -449,7 +451,7 @@ def test_test_call_no_managed_blocks(isolated_home):
     assert "no argopinion-managed model" in res.detail
 
 
-def test_test_call_x_api_key_header_for_asksage_anthropic(isolated_home, monkeypatch):
+def test_test_call_routes_anthropic_provider(isolated_home, monkeypatch):
     data = {
         "asksage-anthropic": {
             "display_name": "AskSage (Anthropic)",
@@ -464,19 +466,21 @@ def test_test_call_x_api_key_header_for_asksage_anthropic(isolated_home, monkeyp
     _write_toml(path, data)
     calls = []
 
-    def fake_get_json(url, *, token=None, headers=None, timeout=5):
-        calls.append({"url": url, "token": token, "headers": headers})
-        return {"data": []}
+    def fake_probe(base, token, model, **kwargs):
+        calls.append((base, token, model, kwargs))
+        from argopinion.harnesses.base import TestResult
+        return TestResult(kwargs["harness"], True)
 
-    monkeypatch.setattr("argopinion.providers._http.get_json", fake_get_json)
+    monkeypatch.setattr("argopinion.services.probe.probe_anthropic", fake_probe)
     monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda backend: "tok-asksage")
     res = MakiHarness().test_call()
     assert res.ok
-    assert calls == [{
-        "url": "https://api.asksage.anl.gov/anthropic/v1/models",
-        "token": "tok-asksage",
-        "headers": {"x-api-key": "tok-asksage"},
-    }]
+    assert calls == [(
+        "https://api.asksage.anl.gov/anthropic",
+        "tok-asksage",
+        "claude-x",
+        {"auth_style": "x-api-key", "harness": "maki", "backend": "asksage", "timeout": 10},
+    )]
 
 
 def test_test_call_falls_back_to_endpoint_base_when_block_lacks_base_url(isolated_home, monkeypatch):
@@ -490,12 +494,13 @@ def test_test_call_falls_back_to_endpoint_base_when_block_lacks_base_url(isolate
     path = isolated_home / ".config" / "maki" / "providers.toml"
     _write_toml(path, data)
     calls = []
-    monkeypatch.setattr("argopinion.providers._http.get_json",
-                        lambda url, **kw: calls.append(url) or {"data": []})
+    from argopinion.harnesses.base import TestResult
+    monkeypatch.setattr("argopinion.services.probe.probe_openai",
+                        lambda base, token, model, **kw: calls.append(base) or TestResult("maki", True))
     monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda backend: "tok")
     res = MakiHarness().test_call()
     assert res.ok
-    assert calls == [ENDPOINTS["argo"].opencode_base + "/models"]
+    assert calls == [ENDPOINTS["argo"].opencode_base]
 
 
 def test_sync_adds_catalog_models_to_existing_alcf_block_only(isolated_home):

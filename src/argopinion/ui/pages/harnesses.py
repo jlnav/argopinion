@@ -233,7 +233,7 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
     with ui.card().classes("w-full"):
         ui.label("Active Harness Switcher").classes("text-lg font-semibold")
         ui.label(
-            "Point one harness at a backend + model. Writes are always previewed as a diff and confirmed."
+            "Point one harness at a backend + model. Changes are first previewed."
         ).classes("text-sm text-grey-7")
 
         with ui.row().classes("w-full flex-wrap items-end gap-4"):

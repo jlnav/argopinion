@@ -67,7 +67,7 @@ def _asksage_card() -> ui.input:
     with ui.card().classes("p-4 gap-2 w-full"):
         ui.label("AskSage").classes("text-lg font-semibold")
         ui.label(
-            "API key, stored in your OS keychain (or a 0600 fallback file). Never shown again after saving."
+            "API key, stored securely. Never shown again after saving. For an API key, Go to https://chat.asksage.anl.gov/login, sign in, click on your Account on the bottom left, then Settings, API keys."
         ).classes("text-xs text-grey-7")
         key_input = password_input("AskSage API key", placeholder="Paste your key…")
         result_box = ui.column().classes("w-full")

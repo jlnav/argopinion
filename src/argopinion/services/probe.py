@@ -51,7 +51,7 @@ def probe_anthropic(
 ) -> TestResult:
     """POST {base}/v1/messages with max_tokens=1."""
     url = f"{base.rstrip('/')}/v1/messages"
-    body = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}]}
+    body = {"model": model, "max_tokens": 16, "messages": [{"role": "user", "content": "Reply with pong."}]}
     headers = {"anthropic-version": "2023-06-01"}
     if token and auth_style == "x-api-key":
         headers["x-api-key"] = token
@@ -76,7 +76,7 @@ def probe_openai(
 ) -> TestResult:
     """POST {base}/chat/completions with max_tokens=1."""
     url = f"{base.rstrip('/')}/chat/completions"
-    body = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "ping"}]}
+    body = {"model": model, "max_tokens": 16, "messages": [{"role": "user", "content": "Reply with pong."}]}
     headers = {"x-api-key": token} if token and auth_style == "x-api-key" else None
     try:
         data, latency = post_json(url, body, token=token, headers=headers, timeout=timeout)
