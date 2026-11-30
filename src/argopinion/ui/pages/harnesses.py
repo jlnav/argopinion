@@ -34,6 +34,7 @@ from ...harnesses import (
 from ...harnesses.base import Selection, SyncResult
 from ...providers.alcf import ALCF_CLUSTERS
 from ...services import discovery, propagate
+from ...utils.secrets import alcf_token_stored
 from ..components.harness_card import harness_card
 from ..layout import frame
 
@@ -129,12 +130,11 @@ def _changed_line_count(diff: str) -> int:
     )
 
 
-def _diff_block(diff: str, max_lines: int = 400) -> None:
-    lines = diff.splitlines()
-    truncated = len(lines) > max_lines
-    text = "\n".join(lines[:max_lines]) + ("\n… (diff truncated)" if truncated else "")
+def _diff_block(diff: str) -> None:
+    # Never truncate: the confirm dialog applies the full plan, so the preview
+    # must show every line that would be written.
     with ui.scroll_area().classes("h-80 w-full border rounded"):
-        ui.code(text, language="diff").classes("w-full text-xs")
+        ui.code(diff, language="diff").classes("w-full text-xs")
 
 
 def _warning_lines(container, warnings: list[str], removed: list[str]) -> None:
@@ -247,6 +247,13 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
             model_sel = ui.select({}, label="Model", with_input=True).classes("grow min-w-64")
         show_all_sw = ui.switch("Show non-recommended / incompatible models", value=False)
 
+        alcf_hint = ui.label(
+            "ALCF is not authenticated on this machine — run `alcf-tokens login` in a terminal "
+            "(then `alcf-tokens test-token inference` to verify), then reload this page. "
+            "Applying a config now would produce a harness that fails at call time."
+        ).classes("text-xs text-amber-9 bg-amber-1 px-3 py-2 rounded border border-amber-4 w-full")
+        alcf_hint.set_visibility(False)
+
         warning = ui.label("").classes("text-sm text-orange-9")
         warning.set_visibility(False)
         if not catalog.all_models():
@@ -294,8 +301,12 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
             model_sel.set_options(options, value=wanted)
             update_warning()
 
+        def update_alcf_hint() -> None:
+            alcf_hint.set_visibility(backend_sel.value == "alcf" and alcf_token_stored() is False)
+
         def on_backend_change() -> None:
             cluster_sel.set_visibility(backend_sel.value == "alcf")
+            update_alcf_hint()
             refresh_models()
 
         def on_cluster_change() -> None:
@@ -312,6 +323,7 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
             else:
                 on_backend_change()
 
+        update_alcf_hint()
         harness_sel.on_value_change(lambda _e: on_harness_change())
         backend_sel.on_value_change(lambda _e: on_backend_change())
         cluster_sel.on_value_change(lambda _e: on_cluster_change())
@@ -667,7 +679,7 @@ def _sync_center_section(refresh_holder: dict) -> None:
                             with ui.expansion(
                                 f"{item.name} — {_plan_summary_line(item)}", icon="sync"
                             ).classes("w-full"):
-                                _diff_block(item.diff, max_lines=200)
+                                _diff_block(item.diff)
                             warn_box = ui.column().classes("w-full gap-1")
                             _warning_lines(warn_box, item.warnings, item.removed)
                         else:

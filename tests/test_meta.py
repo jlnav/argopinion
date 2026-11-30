@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 
 import pytest
@@ -12,18 +11,12 @@ from argopinion.providers.base import ModelInfo
 @pytest.fixture(autouse=True)
 def _isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("ARGOPINION_HOME", str(tmp_path))
-    monkeypatch.delenv(meta.AA_API_KEY_ENV, raising=False)
 
 
 def _model(model_id: str, **kw) -> ModelInfo:
     provider = kw.pop("provider", "alcf")
     return ModelInfo(id=model_id, display_name=kw.pop("display_name", model_id), provider=provider, **kw)
 
-
-def _write_aa_cache(data: dict) -> None:
-    from argopinion.config import artificial_analysis_cache
-
-    artificial_analysis_cache().write_text(json.dumps(data))
 
 
 def test_key_normalization():
@@ -46,18 +39,18 @@ def test_merge_fills_display_name_by_normalized_id():
 def test_merge_meta_is_source_of_truth_for_curated_fields(monkeypatch):
     monkeypatch.setattr(meta, "_load_bundled", lambda: {
         "gptoss120b": [{"display_name": "Static", "context_length": 131072, "price_in": 9.0,
-                        "price_out": 9.0, "aa_score": 9.0, "released": "2025-08-05",
+                        "price_out": 9.0, "score": 9.0, "released": "2025-08-05",
                         "recommended": True, "backends": ["alcf"]}],
     })
     provided = datetime(2024, 1, 1, tzinfo=UTC)
     m = _model("gpt-oss-120b", display_name="Provider Name", context_length=1,
-               price_input_per_mtok=0.1, price_output_per_mtok=0.2, aa_score=50.0,
+               price_input_per_mtok=0.1, price_output_per_mtok=0.2, score=50.0,
                created=provided, recommended=False,
                supports_tools=True, supports_vision=True)
     meta.merge_meta([m])
     # curated meta wins for its own fields, even over provider-supplied values
     assert (m.display_name, m.context_length, m.price_input_per_mtok,
-            m.price_output_per_mtok, m.aa_score) == ("Static", 131072, 9.0, 9.0, 9.0)
+            m.price_output_per_mtok, m.score) == ("Static", 131072, 9.0, 9.0, 9.0)
     assert m.created == provided
     assert m.recommended is True
     # provider-derived fields are kept from the provider
@@ -68,60 +61,9 @@ def test_merge_meta_is_source_of_truth_for_curated_fields(monkeypatch):
     assert empty.display_name == "Static"
     assert empty.context_length == 131072
     assert empty.price_input_per_mtok == 9.0 and empty.price_output_per_mtok == 9.0
-    assert empty.aa_score == 9.0
+    assert empty.score == 9.0
     assert empty.created is None
     assert empty.recommended is True
-
-
-def test_aa_cache_overrides_bundled(monkeypatch):
-    monkeypatch.setattr(meta, "_load_bundled", lambda: {
-        "gptoss120b": [{"display_name": "X", "price_in": 1.0, "price_out": 2.0, "aa_score": 10.0}],
-    })
-    _write_aa_cache({"gpt-oss-120b": {"aa_score": 61.5, "price_in": None, "price_out": 0.6}})
-    entry = meta.load_meta()["gptoss120b"]
-    assert entry["aa_score"] == 61.5
-    assert entry["price_in"] == 1.0  # null in cache does not clobber
-    assert entry["price_out"] == 0.6
-
-
-def test_refresh_noop_without_key(monkeypatch):
-    def boom(*a, **k):
-        raise AssertionError("network must not be touched")
-
-    import requests
-
-    monkeypatch.setattr(requests, "get", boom)
-    assert meta.refresh_artificial_analysis(force=True) is False
-
-
-def test_refresh_writes_cache_and_swallows_errors(monkeypatch):
-    import requests
-
-    monkeypatch.setenv(meta.AA_API_KEY_ENV, "k")
-
-    class Resp:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"tier": "free", "pagination": {"has_more": False}, "data": [
-                {"slug": "gpt-oss-120b", "evaluations": {"artificial_analysis_intelligence_index": 58.0},
-                 "pricing": {"price_1m_input_tokens": 0.15, "price_1m_output_tokens": 0.6}},
-            ]}
-
-    calls = []
-    monkeypatch.setattr(requests, "get", lambda *a, **k: calls.append(k) or Resp())
-    assert meta.refresh_artificial_analysis() is True
-    assert calls[0]["headers"] == {"x-api-key": "k"}
-    assert meta.load_meta()["gptoss120b"]["aa_score"] == 58.0
-    # fresh cache → skipped
-    assert meta.refresh_artificial_analysis() is False and len(calls) == 1
-
-    def fail(*a, **k):
-        raise requests.ConnectionError("down")
-
-    monkeypatch.setattr(requests, "get", fail)
-    assert meta.refresh_artificial_analysis(force=True) is False
 
 
 def test_backend_scoped_collision_regression():
@@ -157,18 +99,20 @@ def test_meta_overrides_stale_cached_recommended():
     assert stale_asksage.recommended is False
 
 
-def test_non_numeric_aa_price_does_not_crash():
-    _write_aa_cache({"gpt-oss-120b": {"aa_score": "N/A", "price_in": "N/A", "price_out": "free"}})
+def test_non_numeric_price_fields_do_not_crash(monkeypatch):
+    monkeypatch.setattr(meta, "_load_bundled", lambda: {
+        "gptoss120b": [{"score": "N/A", "price_in": "N/A", "price_out": "free", "backends": ["alcf"]}],
+    })
     m = _model("gpt-oss-120b", provider="alcf")
     meta.merge_meta([m])  # must not raise
-    assert m.aa_score is None
+    assert m.score is None
     assert m.price_input_per_mtok is None
     assert m.price_output_per_mtok is None
     # provider-supplied values survive non-numeric meta
-    keep = _model("gpt-oss-120b", provider="alcf", price_input_per_mtok=0.5, aa_score=42.0)
+    keep = _model("gpt-oss-120b", provider="alcf", price_input_per_mtok=0.5, score=42.0)
     meta.merge_meta([keep])
     assert keep.price_input_per_mtok == 0.5
-    assert keep.aa_score == 42.0
+    assert keep.score == 42.0
 
 
 def test_non_numeric_context_length_skipped(monkeypatch):
@@ -181,7 +125,7 @@ def test_non_numeric_context_length_skipped(monkeypatch):
 
 
 def test_released_metadata_no_longer_sets_model_created(monkeypatch):
-    monkeypatch.setattr(meta, "_load_variants", lambda: {"gptx": [{"released": "2025-08-05", "backends": ["alcf"]}]})
+    monkeypatch.setattr(meta, "_load_bundled", lambda: {"gptx": [{"released": "2025-08-05", "backends": ["alcf"]}]})
     m = _model("gptx", provider="alcf")
     assert m.created is None
     meta.merge_meta([m])
@@ -232,3 +176,35 @@ def test_backend_specific_entry_preferred_over_universal(monkeypatch):
     meta.merge_meta([argo, sage])
     assert (argo.display_name, argo.recommended) == ("ArgoOnly", True)
     assert (sage.display_name, sage.recommended) == ("Universal", False)
+
+
+def test_merge_clears_cached_values_on_explicit_null(monkeypatch):
+    monkeypatch.setattr(meta, "_load_bundled", lambda: {
+        "gptoss120b": [{"score": None, "price_in": None, "price_out": None,
+                       "context_length": None, "priority": None,
+                       "recommended": None, "backends": ["alcf"]}],
+    })
+    m = _model("gpt-oss-120b", provider="alcf", price_input_per_mtok=0.5,
+               price_output_per_mtok=9.0, score=42.0, context_length=100,
+               priority=3, recommended=True)
+    meta.merge_meta([m])
+    assert m.score is None
+    assert m.price_input_per_mtok is None
+    assert m.price_output_per_mtok is None
+    assert m.context_length is None
+    assert m.priority is None
+    assert m.recommended is None
+
+
+def test_merge_absent_keys_keep_cached_values(monkeypatch):
+    monkeypatch.setattr(meta, "_load_bundled", lambda: {
+        "gptoss120b": [{"backends": ["alcf"]}],
+    })
+    m = _model("gpt-oss-120b", provider="alcf", price_input_per_mtok=0.5,
+               score=42.0, context_length=100, priority=3, recommended=True)
+    meta.merge_meta([m])
+    assert m.score == 42.0
+    assert m.price_input_per_mtok == 0.5
+    assert m.context_length == 100
+    assert m.priority == 3
+    assert m.recommended is True

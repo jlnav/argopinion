@@ -257,7 +257,7 @@ def _do_connect_alcf(cluster: str | None) -> bool:
         click.echo(
             "✗ alcf: no ALCF inference token found.\n"
             "  Install the helper:  pip install alcf-tokens\n"
-            "  Then authenticate:   alcf-tokens authenticate",
+            "  Then log in:        alcf-tokens login   (verify with `alcf-tokens test-token inference`)",
             err=True,
         )
         return False
@@ -268,7 +268,7 @@ def _do_connect_alcf(cluster: str | None) -> bool:
         ok = None
         click.echo(f"⚠ alcf: could not reach ALCF ({_short(str(e))}); saving clusters anyway.", err=True)
     if ok is False:
-        click.echo("✗ alcf: token rejected (try `alcf-tokens authenticate` again)", err=True)
+        click.echo("✗ alcf: token rejected (run `alcf-tokens login`)", err=True)
         return False
     # The token itself is never stored — alcf_tokens manages refresh.
     settings = config.load_settings()
@@ -440,12 +440,12 @@ def _row(m: Any) -> list[str]:
         _fmt_ctx(m.context_length),
         _flags(m),
         _fmt_price(m),
-        "-" if m.aa_score is None else f"{m.aa_score:g}",
+        "-" if m.score is None else f"{m.score:g}",
         "✓" if m.metadata.get("anthropic_ok") else "",
     ]
 
 
-_HEADERS = ["Model", "Backend", "Ctx", "T/V", "$in/$out", "AA", "Anth"]
+_HEADERS = ["Model", "Backend", "Ctx", "T/V", "$in/$out", "BenchLM", "Anth"]
 
 
 def _sort_models(items: list[Any], sort: str) -> list[Any]:
@@ -455,7 +455,7 @@ def _sort_models(items: list[Any], sort: str) -> list[Any]:
         return 0.0 if m.is_free else None
 
     key_fn, desc = {
-        "strongest": (lambda m: m.aa_score, True),
+        "strongest": (lambda m: m.score, True),
         "cheapest": (price, False),
         "most-expensive": (price, True),
     }[sort]
@@ -525,7 +525,7 @@ def models_compare(model_ids: tuple[str, ...]):
         ("$in / 1M", lambda m: "-" if m.price_input_per_mtok is None else f"${m.price_input_per_mtok:g}"),
         ("$out / 1M", lambda m: "-" if m.price_output_per_mtok is None else f"${m.price_output_per_mtok:g}"),
         ("Free", lambda m: "yes" if m.is_free else "no"),
-        ("AA score", lambda m: "-" if m.aa_score is None else f"{m.aa_score:g}"),
+        ("BenchLM", lambda m: "-" if m.score is None else f"{m.score:g}"),
         ("Anthropic", lambda m: "yes" if m.metadata.get("anthropic_ok") else "no"),
     ]
     headers = ["", *[m.id for m in found]]
@@ -770,7 +770,7 @@ def recommend(ctx: click.Context, role: str | None, task: str | None, budget: st
 @recommend.command("chat")
 @click.argument("question", nargs=-1, required=True)
 def recommend_chat(question: tuple[str, ...]):
-    """Ask AI — free-form recommendation grounded in the live catalog + Artificial Analysis data."""
+    """Ask AI — free-form recommendation grounded in the live catalog + bundled benchmark scores."""
     raise _StubNotImplementedError  # → services.recommend.chat(" ".join(question))
 
 

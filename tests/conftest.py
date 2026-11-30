@@ -25,8 +25,7 @@ def isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("ARGOPINION_HOME", str(home / ".argopinion-root"))
     for var in ("ANLAI_ASKSAGE_API_KEY", "ANLAI_ALCF_API_KEY", "ANLAI_ALCF_TOKEN", "ALCF_TOKEN",
-                "ALCF_INFERENCE_TOKEN", "ALCF_INFERENCE_API_KEY", "ASKSAGE_API_KEY", "ANLAI_ARGO_USER",
-                "ANLAI_AA_API_KEY"):
+                "ALCF_INFERENCE_TOKEN", "ALCF_INFERENCE_API_KEY", "ASKSAGE_API_KEY", "ANLAI_ARGO_USER"):
         monkeypatch.delenv(var, raising=False)
     return home
 

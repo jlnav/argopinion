@@ -444,13 +444,15 @@ def test_test_call_probes_completion_endpoint(isolated_home, monkeypatch):
     monkeypatch.setattr("argopinion.services.probe.probe_openai", fake_openai)
     monkeypatch.setattr("argopinion.services.probe.probe_responses", fake_responses)
     monkeypatch.setattr("argopinion.services.probe.probe_anthropic", fake_openai)
-    monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda backend: f"tok-{backend}")
+    monkeypatch.setenv("ASKSAGE_API_KEY", "env-asksage")
+    monkeypatch.setattr("argopinion.utils.secrets.resolve_token",
+                        lambda backend: (_ for _ in ()).throw(AssertionError("keyring must not be consulted")))
     res = MakiHarness().test_call()
     assert res.ok
     assert res.latency_ms == 2
-    assert [(call[0], call[1]) for call in calls] == [
-        ("openai", "https://apps.inside.anl.gov/argoapi/v1"),
-        ("responses", "https://api.asksage.anl.gov/openai/v1"),
+    assert [(call[0], call[1], call[2]) for call in calls] == [
+        ("openai", "https://apps.inside.anl.gov/argoapi/v1", "jdoe"),
+        ("responses", "https://api.asksage.anl.gov/openai/v1", "env-asksage"),
     ]
     assert res.detail == "ok: argo/gpt6luna, asksage-openai/gpt-x"
 
@@ -465,10 +467,10 @@ def test_test_call_failure_is_reported_not_raised(isolated_home, monkeypatch):
     monkeypatch.setattr("argopinion.services.probe.probe_openai", fake_probe)
     monkeypatch.setattr("argopinion.services.probe.probe_responses", fake_probe)
     monkeypatch.setattr("argopinion.services.probe.probe_anthropic", fake_probe)
-    monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda backend: f"tok-{backend}")
+    monkeypatch.setenv("ASKSAGE_API_KEY", "tok-env-asksage")
     res = MakiHarness().test_call()
     assert not res.ok
-    assert "tok-argo" not in res.detail  # token redacted
+    assert "tok-env-asksage" not in res.detail  # token redacted (probes receive it, never echo it)
     assert "401" in res.detail
 
 
@@ -501,7 +503,9 @@ def test_test_call_routes_anthropic_provider(isolated_home, monkeypatch):
         return TestResult(kwargs["harness"], True)
 
     monkeypatch.setattr("argopinion.services.probe.probe_anthropic", fake_probe)
-    monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda backend: "tok-asksage")
+    monkeypatch.setenv("ASKSAGE_API_KEY", "tok-asksage")
+    monkeypatch.setattr("argopinion.utils.secrets.resolve_token",
+                        lambda backend: (_ for _ in ()).throw(AssertionError("keyring must not be consulted")))
     res = MakiHarness().test_call()
     assert res.ok
     assert calls == [(
@@ -530,6 +534,36 @@ def test_test_call_falls_back_to_endpoint_base_when_block_lacks_base_url(isolate
     res = MakiHarness().test_call()
     assert res.ok
     assert calls == [ENDPOINTS["argo"].opencode_base]
+
+
+def test_test_call_missing_env_credential_fails_without_probing(isolated_home, monkeypatch):
+    data = {
+        "asksage-openai": {
+            "display_name": "AskSage OpenAI",
+            "protocol": "openai-responses",
+            "base_url": "https://api.asksage.anl.gov/openai/v1",
+            "api_key_env": "ASKSAGE_API_KEY",
+            "default_model": "gpt-x",
+            "models": [{"id": "gpt-x", "tier": "medium"}],
+        },
+    }
+    path = isolated_home / ".config" / "maki" / "providers.toml"
+    _write_toml(path, data)
+    monkeypatch.delenv("ASKSAGE_API_KEY", raising=False)
+    probed = []
+
+    def fake_probe(*args, **kwargs):
+        probed.append(True)
+        from argopinion.harnesses.base import TestResult
+        return TestResult("maki", True)
+
+    monkeypatch.setattr("argopinion.services.probe.probe_responses", fake_probe)
+    monkeypatch.setattr("argopinion.utils.secrets.resolve_token",
+                        lambda backend: (_ for _ in ()).throw(AssertionError("keyring must not be consulted")))
+    res = MakiHarness().test_call()
+    assert not res.ok
+    assert not probed
+    assert "ASKSAGE_API_KEY" in res.detail
 
 
 def test_sync_adds_catalog_models_to_existing_alcf_block_only(isolated_home):

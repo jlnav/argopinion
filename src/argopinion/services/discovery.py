@@ -5,7 +5,7 @@
    out ``list_models()`` to every enabled provider in parallel with a
    per-provider timeout. A failed provider keeps its last-known-good models,
    flagged ``stale=True``. Models are then enriched via ``merge_meta`` (after a
-   best-effort Artificial Analysis refresh), persisted, and diffed against the
+   on that copy first, then persisted, and diffed against the
    previous snapshot.
 3. ``status_all()`` returns one ``ProviderStatus`` per enabled provider (plus
    per-cluster entries for ALCF), probed in parallel.
@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
@@ -25,7 +24,7 @@ logger = logging.getLogger(__name__)
 from .. import config
 from ..data.catalog import Catalog, CatalogDiff, ProviderCatalog, load_catalog, save_catalog
 from ..data.catalog import diff_catalogs as _diff_catalogs
-from ..data.meta import merge_meta, refresh_artificial_analysis
+from ..data.meta import merge_meta
 from ..providers.base import ModelInfo, ProviderStatus
 
 PROVIDER_TIMEOUT_SECONDS = 30.0
@@ -134,8 +133,6 @@ def refresh_all(*, force: bool = False) -> tuple[Catalog, CatalogDiff]:
         # the per-provider statuses so status displays them.
         new.refreshed_at = _aware(old.refreshed_at)
 
-    with contextlib.suppress(Exception):  # documented never to raise; be defensive
-        refresh_artificial_analysis()
     try:
         merge_meta(new.all_models())
     except Exception:

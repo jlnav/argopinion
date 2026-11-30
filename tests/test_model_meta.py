@@ -26,12 +26,12 @@ REQUIRED_FIELDS = (
     "released",
     "price_in",
     "price_out",
-    "aa_score",
+    "score",
     "context_length",
     "recommended",
     "backends",
 )
-NUMERIC_FIELDS = ("price_in", "price_out", "aa_score", "context_length", "priority")
+NUMERIC_FIELDS = ("price_in", "price_out", "score", "context_length", "priority")
 
 
 def _models() -> dict:

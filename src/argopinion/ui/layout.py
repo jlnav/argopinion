@@ -102,7 +102,6 @@ def frame(title: str, *, active: str = "") -> Iterator[None]:
 
     with ui.footer().classes("justify-between px-4 py-2 text-xs text-white opacity-80"):
         ui.label(f"argopinion {__version__}")
-        ui.label("Tokens stay in your keychain · harness configs are backed up before writing")
 
     with ui.column().classes("w-full max-w-7xl mx-auto p-4 gap-4"):
         ui.label(title).classes("text-2xl font-bold")

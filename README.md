@@ -73,9 +73,9 @@ A single **Model Catalog** table, aggregated from all connected backends:
 
 - **Sorts:** `Newest ▾ | Strongest | Cheapest | Most Expensive` — one click.
 - **Filters:** Backend, context length, vision/tool-use, free-tier eligible.
-- **Badges:** `★ Recommended`, `🆕 New (7d)`, `👑 Strongest in class`, `💰 Free` — driven by personal recommendation engine + Artificial Analysis charts (cached daily).
+- **Badges:** `★ Recommended`, `🆕 New (7d)`, `👑 Strongest in class`, `💰 Free` — driven by personal recommendation engine + bundled BenchLM scores (see `ATTRIBUTION.md`).
 - **Compare:** Checkbox 2–3 models → **Compare side-by-side** drawer (price per 1M, latency, strengths, ALCF cluster notes).
-- **(?) tooltips:** Every column has a `?` explaining e.g. “Strongest = highest Artificial Analysis coding score” vs. “Newest = backend release date”.
+- **(?) tooltips:** Every column has a `?` explaining e.g. “Strongest = highest BenchLM score” vs. “Newest = backend release date”.
 
 Key actions:
 
@@ -156,7 +156,7 @@ A short wizard + optional chat:
 3. → **Recommendation Card:** “Use X on Argo for quality, Y on ALCF for unlimited free runs” with **Why?** cost/benefit breakdown and **Apply to Claude Code** button directly.
 
 Extras:
-- **Ask AI:** Chat box grounded in the live catalog + Artificial Analysis data — e.g. “What’s cheapest for 100k-token RAG?”
+- **Ask AI:** Chat box grounded in the live catalog + bundled benchmark scores — e.g. “What’s cheapest for 100k-token RAG?”
 - **Cost Calculator:** Slider for tokens/month → estimated $ across backends.
 
 CLI mirror — **not implemented yet (stub)**:
@@ -182,7 +182,7 @@ argopinion recommend chat "best ALCF model for code review?"
 
 - **LiteLLM proxy** (`localhost:4000`) — **not implemented yet (stub)**; `argopinion proxy start|stop|status` exists but does nothing yet. When implemented: no manual config; argopinion will write the proxy config from your connected backends.
 - **New-model checks** are cached (15 min) and never overwrite without preview + backup.
-- **Charts:** Artificial Analysis data fetched daily, available offline after first run.
+- **BenchLM scores:** bundled in `model_meta.json`; see `ATTRIBUTION.md` for license/attribution. Refresh with `pixi run -e dev benchlm-scores` (dry-run by default; pass `--write` to apply).
 
 ## User Stories → Features Map
 

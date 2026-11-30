@@ -31,7 +31,7 @@ TABLE_COLUMNS = [
     {"name": "caps", "label": "Caps", "field": "caps", "align": "center"},
     {"name": "price_in", "label": "$ In /1M", "field": "price_in", "align": "right"},
     {"name": "price_out", "label": "$ Out /1M", "field": "price_out", "align": "right"},
-    {"name": "aa", "label": "AA", "field": "aa", "align": "right"},
+    {"name": "score", "label": "BenchLM", "field": "score", "align": "right"},
     {"name": "rec", "label": "★", "field": "rec", "align": "center"},
 ]
 
@@ -205,7 +205,7 @@ def _render_browser(
             compare_btn = ui.button(f"Compare (0/{MAX_COMPARE})", icon="compare_arrows").props("unelevated")
 
     ui.label(
-        "★ recommended · 🛠 tools · 👁 vision · 💰 free · AA = Artificial Analysis coding index · "
+        "★ recommended · 🛠 tools · 👁 vision · 💰 free · BenchLM score = BenchLM.ai index (CC BY-NC 4.0, benchlm.ai) · "
         "prices in USD per 1M tokens · click a row for full details"
     ).classes("text-xs text-grey-6")
 

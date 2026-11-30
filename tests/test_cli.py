@@ -25,10 +25,10 @@ def runner():
 def catalog():
     models = [
         ModelInfo(id="gpt-4o", display_name="GPT-4o", provider="argo", context_length=128000,
-                  supports_tools=True, recommended=True, price_input_per_mtok=2.5, price_output_per_mtok=10.0, aa_score=60,
+                  supports_tools=True, recommended=True, price_input_per_mtok=2.5, price_output_per_mtok=10.0, score=60,
                   created=datetime(2024, 5, 13)),
         ModelInfo(id="claudeopus4", display_name="Opus", provider="argo", supports_tools=True, recommended=True,
-                  price_input_per_mtok=15.0, price_output_per_mtok=75.0, aa_score=70, metadata={"anthropic_ok": True}),
+                  price_input_per_mtok=15.0, price_output_per_mtok=75.0, score=70, metadata={"anthropic_ok": True}),
         ModelInfo(id="gpt-oss-120b", display_name="GPT OSS", provider="alcf", cluster="sophia",
                   supports_tools=True, recommended=True, context_length=131072, is_free=True, created=datetime(2025, 8, 5),
                   metadata={"anthropic_ok": True}),
@@ -153,7 +153,7 @@ def test_connect_alcf_without_token(runner, monkeypatch):
     monkeypatch.setattr(cli_mod.secrets, "resolve_token", lambda p: None)
     res = runner.invoke(cli, ["connect", "alcf"])
     assert res.exit_code == 1
-    assert "alcf-tokens authenticate" in res.output
+    assert "alcf-tokens login" in res.output
 
 
 def test_swap_alcf_requires_cluster(runner):

@@ -30,6 +30,7 @@ argopinion = { path = ".", editable = true }
 [tool.pixi.tasks]
 test = "pytest -q"
 lint = "ruff check src tests"
+benchlm-scores = "python tools/update_benchlm_scores.py"
 
 [tool.pixi.environments]
 default = []

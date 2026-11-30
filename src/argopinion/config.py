@@ -6,14 +6,13 @@ Spec (see README):
   ``~/.argopinion/harnesses.toml`` ("Scan for Harnesses" / "Sync All" log).
 - Model catalog cache: ``~/.cache/argopinion/catalog.json`` (15-min TTL —
   "new models" checks are cached and never overwrite without preview + backup).
-- Artificial Analysis chart data cached daily alongside the catalog.
 - LiteLLM translation proxy runs on localhost:4000, started/stopped via
   ``argopinion proxy start|stop`` or the UI toggle; its config is generated from
   the currently-connected backends (see services/proxy.py).
 
 Directory layout (XDG):
     ~/.config/argopinion/   non-secret settings (config.toml) + LiteLLM proxy config
-    ~/.cache/argopinion/    catalog.json + artificialanalysis.json caches
+    ~/.cache/argopinion/    catalog.json (benchmark scores are bundled in model_meta.json)
     ~/.local/state/argopinion/  logs / sync journal
     ~/.argopinion/harnesses.toml   managed-harness registry (per README)
 
@@ -71,7 +70,6 @@ PROXY_PORT = 4000
 
 # --- Cache TTLs -------------------------------------------------------------
 CATALOG_TTL_SECONDS = 60 * 15          # README: new-model checks cached 15 min
-ARTIFICIAL_ANALYSIS_TTL_SECONDS = 60 * 60 * 24  # README: Artificial Analysis charts daily
 
 
 DEFAULT_ALCF_CLUSTERS = ("sophia", "metis", "minerva", "tara")
@@ -125,11 +123,6 @@ def config_file() -> Path:
 def catalog_cache() -> Path:
     """Normalized models + status."""
     return cache_dir() / "catalog.json"
-
-
-def artificial_analysis_cache() -> Path:
-    """Daily benchmark/pricing pull."""
-    return cache_dir() / "artificialanalysis.json"
 
 
 def harness_registry() -> Path:

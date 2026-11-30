@@ -21,7 +21,7 @@ Dev: `pixi run -e dev test` (no network) · `pixi run -e dev lint`. Entry points
 
 ## Architecture (slice)
 - `providers/` — `argo.py` (OpenAI-compat, `Bearer <ANL username>`, uses `internal_id` as model id), `asksage.py` (openai+anthropic variants, dedupe), `alcf.py` (4 clusters, `/models` capabilities → `anthropic_ok` when `messages` protocol). Shared: `_http.py` (`ProviderError.kind`), `endpoints.py` (single source of truth for base URLs / env vars / opencode/maki ids).
-- `services/discovery.py` — parallel fetch, 15-min cache, stale fallback, diff; `data/meta.py` + `data/model_meta.json` fill display names/prices/AA scores (optional AA refresh with `ANLAI_AA_API_KEY`).
+- `services/discovery.py` — parallel fetch, 15-min cache, stale fallback, diff; `data/meta.py` + `data/model_meta.json` fill display names/prices/`score` (BenchLM, bundled — see `ATTRIBUTION.md`).
 - `harnesses/` — `JsonHarnessBase` (preview ≡ write, atomic + `.bak.<ts>` backups, preserves inline-list formatting, byte-identical when unchanged); `claude_code.py` (`~/.claude/settings.json` only; `apiKeyHelper = argopinion secret get <backend>`; blocks non-Anthropic models unless `--force`); `opencode.py` (honors `providers`/`provider` key, adds recommended+tool-capable models only, never touches unmanaged providers, prune opt-in); `maki.py` (`~/.config/maki/providers.toml`; managed slugs = `Endpoint.opencode_id`; sync adds missing recommended+tool-capable models only, swap sets `default_model` and clears it elsewhere, unmanaged providers untouched, prune opt-in).
 - `services/propagate.py` — plan/apply/undo; registry `harnesses.toml` records `last_backup` + `last_sync_batch`.
 - `ARGOPINION_HOME` env relocates all state (used by tests).
@@ -30,12 +30,12 @@ Dev: `pixi run -e dev test` (no network) · `pixi run -e dev lint`. Entry points
 - opencode JSONC is rewritten as strict JSON (trailing commas/comments dropped; backup first).
 - Claude Code swap to ALCF/AskSage relies on their Anthropic `/v1/messages` compat — untested live with Claude Code itself; use `--test` after swap.
 - `secret get alcf` returns a short-lived token from `alcf_tokens`; Claude Code re-invokes `apiKeyHelper`, so it refreshes.
-- Argo `/models` lacks release dates/context; `model_meta.json` seeds are mostly null — fill in prices/AA scores to make `--sort strongest/cheapest` meaningful.
+- Argo `/models` lacks release dates/context; `model_meta.json` seeds are mostly null — fill in prices/BenchLM scores to make `--sort strongest/cheapest` meaningful.
 - AskSage untested live (no key configured during development).
 - `pi` adapter deferred (not registered).
 
 ## Next steps
 1. Live-verify AskSage + `harnesses swap … --test` for each backend.
-2. Populate `model_meta.json` (prices, AA scores, release dates).
+2. Populate `model_meta.json` (BenchLM scores done; prices deliberately unknown — the Artificial Analysis pricing overlay was removed; no replacement source yet).
 3. Dashboard (NiceGUI) on top of the same services; LiteLLM proxy for non-Anthropic models in Claude Code.
 4. `doctor`, `recommend`.

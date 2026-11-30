@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
 from argopinion.data.catalog import Catalog, ProviderCatalog, load_catalog, save_catalog
 from argopinion.providers import ProviderError
 from argopinion.providers.base import ModelInfo, ProviderStatus
@@ -40,10 +38,6 @@ class FakeAlcf(FakeProvider):
             "metis": ProviderStatus(provider="x", reachable=False, authenticated=False, error="down"),
         }
 
-
-@pytest.fixture(autouse=True)
-def _no_aa(monkeypatch):
-    monkeypatch.setattr(discovery, "refresh_artificial_analysis", lambda force=False: False)
 
 
 def _install(monkeypatch, providers):

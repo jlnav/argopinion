@@ -6,7 +6,7 @@ README spec (Recommend tab):
                  budget ∈ {free-only, anl-budget, cheapest-capable}
 - Output: ranked picks with a cost/benefit rationale string ("Use X on Argo for
   quality, Y on ALCF for unlimited free runs") and a price/perf estimate.
-- "Ask AI" chat: free-form question grounded in the live catalog + Artificial
+- "Ask AI" chat: free-form question grounded in the live catalog + bundled BenchLM
   Analysis data — e.g. "What's cheapest for 100k-token RAG?"
 - Cost calculator: tokens/month slider → estimated $/month per candidate
 
@@ -30,7 +30,7 @@ def recommend(*, role: str, task: str, constraints: dict | None = None) -> list[
 
 
 def chat(question: str) -> str:
-    """'Ask AI' box — answer grounded in catalog + Artificial Analysis. TODO."""
+    """'Ask AI' box — answer grounded in catalog + bundled benchmark scores. TODO."""
     raise NotImplementedError
 
 

@@ -30,6 +30,7 @@ timestamped ``.bak.<YYYYMMDD-HHMMSS>`` backup is made before any write.
 from __future__ import annotations
 
 import copy
+import os
 import shutil
 import tomllib
 from pathlib import Path
@@ -119,6 +120,31 @@ def _model_entry(m: ModelInfo | None, model_id: str) -> dict[str, Any]:
             entry["supports_vision"] = True
     return entry
 
+
+
+def _block_token(block: dict[str, Any], backend: str) -> tuple[str | None, str | None]:
+    """Resolve the credential the way maki itself would for this block.
+
+    Returns ``(token, error)``. An inline ``api_key`` wins (Argo uses the username);
+    otherwise the variable named by ``api_key_env`` must be set in the current
+    environment — maki does not fall back to argopinion's keyring, so neither may the
+    probe. Blocks with neither fall back to ``resolve_token`` for legacy configs.
+    """
+    api_key = block.get("api_key")
+    if isinstance(api_key, str) and api_key.strip():
+        return api_key.strip(), None
+    env_name = block.get("api_key_env")
+    if isinstance(env_name, str) and env_name.strip():
+        value = os.environ.get(env_name)
+        if value:
+            return value, None
+        return None, f"environment variable {env_name} is not set"
+    from ..utils.secrets import resolve_token
+
+    token = resolve_token(backend)  # type: ignore[arg-type]
+    if token:
+        return token, None
+    return None, f"no credential for {backend} (set {env_name or 'api_key_env'} or run connect)"
 
 class MakiHarness:
     name = "maki"
@@ -356,13 +382,12 @@ class MakiHarness:
         """Probe each managed provider block using its configured protocol."""
 
         from ..services.probe import probe_anthropic, probe_openai, probe_responses
-        from ..utils.secrets import resolve_token
 
         try:
             data = self._read()
         except Exception:  # noqa: BLE001
             data = {}
-        eps: list[tuple[Endpoint, str, str, str]] = []
+        eps: list[tuple[Endpoint, str, str, str, dict[str, Any]]] = []
         for ep in ENDPOINTS.values():
             block = data.get(ep.opencode_id) if isinstance(data, dict) else None
             if not isinstance(block, dict):
@@ -374,14 +399,17 @@ class MakiHarness:
             if not isinstance(base, str) or not base.strip():
                 base = ep.opencode_base
             protocol = block.get("protocol") or _protocol_for(ep)
-            eps.append((ep, mid, base.rstrip("/"), protocol))
+            eps.append((ep, mid, base.rstrip("/"), protocol, block))
         if not eps:
             return TestResult(self.name, False, detail="no argopinion-managed model configured")
         failures: list[str] = []
         successes: list[str] = []
         latencies: list[float] = []
-        for ep, mid, base, protocol in eps:
-            token = resolve_token(ep.backend)  # type: ignore[arg-type]
+        for ep, mid, base, protocol, block in eps:
+            token, cred_error = _block_token(block, ep.backend)  # type: ignore[arg-type]
+            if cred_error:
+                failures.append(f"{ep.opencode_id}/{mid}: {cred_error}")
+                continue
             if protocol == "anthropic":
                 anthropic_base = base.removesuffix("/v1")
                 if anthropic_base.endswith("/server/anthropic"):

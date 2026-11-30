@@ -8,11 +8,10 @@ Design notes:
   normalized ModelInfo. Cache fallback lives in services/discovery.
 - validate_key() does a cheap authenticated request to confirm credentials.
 - All network I/O via requests — keep timeouts short (5s).
-- Fields `price_*_per_mtok`, `aa_score`, `is_free` are what the Models tab
+- Fields `price_*_per_mtok`, `score`, `is_free` are what the Models tab
   sorts/badges on (README: Newest/Strongest/Cheapest + `💰 Free` /
   `👑 Strongest`). Providers that can't supply them leave them None; the
-  catalog may backfill from the Artificial Analysis daily cache
-  (see config.ARTIFICIAL_ANALYSIS_CACHE).
+  bundled catalog metadata backfills `score` from BenchLM (see model_meta.json).
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ class ModelInfo:
     # --- Pricing / strength (Models tab) ----------------------------------
     price_input_per_mtok: float | None = None   # $ per 1M input tokens; None = unknown/free-tier
     price_output_per_mtok: float | None = None
-    aa_score: float | None = None               # Artificial Analysis index (Strongest sort)
+    score: float | None = None               # benchmark score (BenchLM; Strongest sort)
     is_free: bool = False                          # drives 💰 Free badge / --free-only filter
     recommended: bool | None = None                # opinionated curation; None = unknown (treated as not recommended)
     priority: int | None = None                   # curated rank for harness picker (lower = earlier)

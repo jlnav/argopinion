@@ -1,39 +1,37 @@
-"""Static model metadata (bundled ``model_meta.json``) + optional Artificial Analysis overlay.
+"""Static model metadata (bundled ``model_meta.json``).
 
-- ``load_meta()``     → {normalized key: meta dict}; bundled data overlaid with the AA cache.
-- ``merge_meta(ms)``  → merges curated meta into provider-supplied ``ModelInfo``s; meta is the
+- ``load_meta()``     → {normalized key: meta dict} from the bundled file.
+- ``merge_meta(ms)``  → merges bundled meta into provider-supplied ``ModelInfo``s; meta is the
   source of truth for its own fields, matched per normalized id scoped to the model's backend.
-- ``refresh_artificial_analysis()`` → daily refresh of the AA cache when ``ANLAI_AA_API_KEY`` is set.
 
-AA Data API (v2, confirmed from https://artificialanalysis.ai/data-api/docs):
-``GET /api/v2/language/models/free`` with ``x-api-key``; envelope ``{tier, pagination, data}``;
-items carry ``slug``, ``name``, ``evaluations.artificial_analysis_intelligence_index`` and
-``pricing.price_1m_input_tokens`` / ``price_1m_output_tokens``.
+Benchmark scores in the bundled file come from BenchLM (https://benchlm.ai), licensed
+CC BY-NC 4.0 ("Data from BenchLM.ai"); see ``data/BENCHLM_NOTICE.md``.
 """
 from __future__ import annotations
 
 import json
-import logging
 import math
-import os
 import re
-import tempfile
-import time
 from importlib import resources
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
-
-import requests
 
 if TYPE_CHECKING:
     from ..providers.base import ModelInfo
 
-log = logging.getLogger(__name__)
+_META_FIELDS = ("display_name", "price_in", "price_out", "score", "context_length", "recommended", "priority")
 
-AA_API_KEY_ENV = "ANLAI_AA_API_KEY"
-AA_MODELS_URL = "https://artificialanalysis.ai/api/v2/language/models/free"
-_AA_MAX_PAGES = 50
-_META_FIELDS = ("display_name", "price_in", "price_out", "aa_score", "context_length", "recommended", "priority")
+_UNSET = object()  # sentinel: distinguishes 'absent' from explicit null in merge_meta
+
+def _meta_value(entry: dict, key: str, convert):
+    """Absent → _UNSET; explicit null → None (caller clears); non-numeric → _UNSET; else converted."""
+    if key not in entry:
+        return _UNSET
+    raw = entry[key]
+    if raw is None:
+        return None
+    value = convert(raw)
+    return _UNSET if value is None else value
+
 
 
 def _key(model_id: str) -> str:
@@ -110,48 +108,15 @@ def _merge_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
     return merged
 
 
-def _load_variants() -> dict[str, list[dict[str, Any]]]:
-    """Bundled entries overlaid with the AA cache (non-null AA values win for aa_score/prices)."""
-    variants = _load_bundled()
-    for k, aa in _load_aa_cache().items():
-        if not isinstance(aa, dict):
-            continue
-        overlay = {f: aa[f] for f in ("aa_score", "price_in", "price_out") if aa.get(f) is not None}
-        if not overlay:
-            continue
-        entries = variants.get(_key(k))
-        if entries is None:
-            variants[_key(k)] = [{**{f: None for f in _META_FIELDS}, **overlay, "backends": []}]
-        else:
-            for e in entries:
-                e.update(overlay)
-    return variants
-
-
-def _aa_cache_path() -> Path:
-    from ..config import artificial_analysis_cache
-
-    return artificial_analysis_cache()
-
-
-def _load_aa_cache() -> dict[str, dict[str, Any]]:
-    try:
-        path = _aa_cache_path()
-        if not path.exists():
-            return {}
-        data = json.loads(path.read_text("utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
 
 
 def load_meta() -> dict[str, dict[str, Any]]:
-    """Bundled metadata keyed by normalized id, with non-null AA cache values overriding.
+    """Bundled metadata keyed by normalized id.
 
     Entries sharing a normalized key are merged here (first non-null wins); use
     :func:`merge_meta` for backend-scoped lookups.
     """
-    return {k: _merge_entries(v) for k, v in _load_variants().items()}
+    return {k: _merge_entries(v) for k, v in _load_bundled().items()}
 
 
 def _select_entry(entries: list[dict[str, Any]] | None, backend: str | None) -> dict[str, Any] | None:
@@ -172,16 +137,20 @@ def _select_entry(entries: list[dict[str, Any]] | None, backend: str | None) -> 
 def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
     """Merge curated metadata into provider-supplied ``ModelInfo``s. Mutates and returns ``models``.
 
-    The bundled/AA meta is the source of truth for its own fields — ``display_name``,
-    ``context_length``, ``price_in``/``price_out``, ``aa_score``, ``recommended`` and ``priority`` —
+    The bundled meta is the source of truth for its own fields — ``display_name``,
+    ``context_length``, ``price_in``/``price_out``, ``score``, ``recommended`` and ``priority`` —
     so meta values override provider values whenever present (meta is
     curated). Provider-derived fields (``supports_tools``, ``supports_vision`` and anything
     not carried by meta) are kept from the provider. Lookup is by normalized id scoped to
     the model's backend (``provider`` prefix, e.g. ``asksage-openai`` → ``asksage``); entries
-    without ``backends`` are treated as universal. Numeric conversions are skipped (not fatal)
-    on non-numeric meta values such as ``"N/A"``.
+    without ``backends`` are treated as universal.
+
+    Field semantics: an absent key leaves the model untouched; an explicit ``null``
+    clears the field (so withdrawn Benchmark values and dropped prices propagate to
+    cached catalogs instead of lingering); a non-numeric value such as ``"N/A"`` is
+    skipped (not fatal).
     """
-    variants = _load_variants()
+    variants = _load_bundled()
     for m in models:
         entry = _select_entry(variants.get(_key(m.id)), _backend_of(m.provider))
         if not entry:
@@ -189,83 +158,24 @@ def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
         display_name = entry.get("display_name")
         if isinstance(display_name, str) and display_name.strip():
             m.display_name = display_name
-        context_length = _to_int(entry.get("context_length"))
-        if context_length is not None:
+        context_length = _meta_value(entry, "context_length", _to_int)
+        if context_length is not _UNSET:
             m.context_length = context_length
-        price_in = _to_float(entry.get("price_in"))
-        if price_in is not None:
+        price_in = _meta_value(entry, "price_in", _to_float)
+        if price_in is not _UNSET:
             m.price_input_per_mtok = price_in
-        price_out = _to_float(entry.get("price_out"))
-        if price_out is not None:
+        price_out = _meta_value(entry, "price_out", _to_float)
+        if price_out is not _UNSET:
             m.price_output_per_mtok = price_out
-        aa_score = _to_float(entry.get("aa_score"))
-        if aa_score is not None:
-            m.aa_score = aa_score
-        if entry.get("recommended") is not None:
-            m.recommended = bool(entry["recommended"])
-        priority = _to_int(entry.get("priority"))
-        if priority is not None:
+        score = _meta_value(entry, "score", _to_float)
+        if score is not _UNSET:
+            m.score = score
+        if "recommended" in entry:
+            raw = entry["recommended"]
+            m.recommended = None if raw is None else bool(raw)
+        priority = _meta_value(entry, "priority", _to_int)
+        if priority is not _UNSET:
             m.priority = priority
     return models
 
 
-def _atomic_write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2, sort_keys=True)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
-def _parse_aa_item(item: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
-    ident = item.get("slug") or item.get("name")
-    if not ident:
-        return None
-    evals = item.get("evaluations") or {}
-    pricing = item.get("pricing") or {}
-    return _key(str(ident)), {
-        "aa_score": evals.get("artificial_analysis_intelligence_index"),
-        "price_in": pricing.get("price_1m_input_tokens"),
-        "price_out": pricing.get("price_1m_output_tokens"),
-    }
-
-
-def refresh_artificial_analysis(force: bool = False) -> bool:
-    """Refresh the AA cache (≤ once per TTL). Returns True if the cache was rewritten; never raises."""
-    api_key = os.environ.get(AA_API_KEY_ENV)
-    if not api_key:
-        return False
-    try:
-        from ..config import ARTIFICIAL_ANALYSIS_TTL_SECONDS
-
-        path = _aa_cache_path()
-        if not force and path.exists() and time.time() - path.stat().st_mtime < ARTIFICIAL_ANALYSIS_TTL_SECONDS:
-            return False
-
-        out: dict[str, dict[str, Any]] = {}
-        page = 1
-        while page <= _AA_MAX_PAGES:
-            resp = requests.get(AA_MODELS_URL, headers={"x-api-key": api_key}, params={"page": page}, timeout=20)
-            resp.raise_for_status()
-            body = resp.json()
-            for item in body.get("data") or []:
-                parsed = _parse_aa_item(item) if isinstance(item, dict) else None
-                if parsed:
-                    out[parsed[0]] = parsed[1]
-            if not (body.get("pagination") or {}).get("has_more"):
-                break
-            page += 1
-        if not out:
-            return False
-        _atomic_write_json(path, out)
-        return True
-    except (requests.RequestException, OSError, ValueError, TypeError, AttributeError) as exc:
-        # network/HTTP/JSON/FS errors: keep last-known-good cache
-        log.warning("Artificial Analysis refresh failed: %s", exc)
-        return False

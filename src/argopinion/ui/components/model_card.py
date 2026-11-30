@@ -32,7 +32,7 @@ MAX_COMPARE = 3
 PAGE_SIZE = 25
 
 SORT_OPTIONS: list[tuple[str, str]] = [
-    ("strongest", "Strongest (AA score)"),
+    ("strongest", "Strongest (BenchLM score)"),
     ("cheapest", "Cheapest (input $/1M)"),
     ("most-expensive", "Most expensive (input $/1M)"),
 ]
@@ -76,8 +76,8 @@ def sort_models(models: list[ModelInfo], sort: str) -> list[ModelInfo]:
         if sort == "most-expensive":
             price = input_price(m)
             return (price is None, -(price or 0.0), m.id)
-        # "strongest" and unknown values fall back to AA score
-        return (m.aa_score is None, -(m.aa_score or 0.0), m.id)
+        # "strongest" and unknown values fall back to BenchLM score
+        return (m.score is None, -(m.score or 0.0), m.id)
 
     return sorted(models, key=key)
 
@@ -152,8 +152,8 @@ def capability_tooltip(model: ModelInfo) -> str:
     return " · ".join(f"{glyph} {tip.split(':', 1)[0]}" for glyph, tip in badges)
 
 
-def aa_text(model: ModelInfo) -> str:
-    return "—" if model.aa_score is None else f"{model.aa_score:g}"
+def score_text(model: ModelInfo) -> str:
+    return "—" if model.score is None else f"{model.score:g}"
 
 
 def price_text(value: float | None, *, is_free: bool = False) -> str:
@@ -183,7 +183,7 @@ def table_row(model: ModelInfo) -> dict[str, str]:
         "caps_title": capability_tooltip(model),
         "price_in": price_text(model.price_input_per_mtok, is_free=model.is_free),
         "price_out": price_text(model.price_output_per_mtok, is_free=model.is_free),
-        "aa": aa_text(model),
+        "score": score_text(model),
         "rec": "★" if model.recommended else "",
         "rec_title": "Recommended pick" if model.recommended else "Not recommended",
     }
@@ -206,7 +206,7 @@ def compare_rows(models: list[ModelInfo]) -> list[tuple[str, list[str]]]:
         ("Price in / 1M tok", col(lambda m: price_text(m.price_input_per_mtok, is_free=m.is_free))),
         ("Price out / 1M tok", col(lambda m: price_text(m.price_output_per_mtok, is_free=m.is_free))),
         ("Free tier", col(lambda m: yes_no(m.is_free))),
-        ("AA score", col(aa_text)),
+        ("BenchLM score", col(score_text)),
         ("Tools", col(lambda m: yes_no(m.supports_tools))),
         ("Vision", col(lambda m: yes_no(m.supports_vision))),
         ("Recommended", col(lambda m: "★ yes" if m.recommended else "no")),
@@ -237,7 +237,7 @@ def detail_fields(model: ModelInfo) -> list[tuple[str, str]]:
         ("Price in / 1M tok", price_text(model.price_input_per_mtok, is_free=model.is_free)),
         ("Price out / 1M tok", price_text(model.price_output_per_mtok, is_free=model.is_free)),
         ("Free tier", yes_no(model.is_free)),
-        ("AA score", aa_text(model)),
+        ("BenchLM score", score_text(model)),
         ("Recommended", "★ yes" if model.recommended else "no"),
     ]
 

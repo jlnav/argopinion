@@ -203,3 +203,73 @@ def test_unreadable_fallback_file_warns_not_silent(fallback, monkeypatch, caplog
     assert str(fallback) in caplog.text
     assert "cannot read" in caplog.text
     assert "from-file" not in caplog.text
+
+
+class _FakeStorage:
+    def __init__(self, data):
+        self._data = data
+
+    def get_token_data_by_resource_server(self):
+        return self._data
+
+
+class _FakeTokenData:
+    def __init__(self, refresh_token="refresh", expires_at_seconds=None):
+        self.refresh_token = refresh_token
+        self.expires_at_seconds = expires_at_seconds
+
+
+def _fake_alcf_storage(monkeypatch, data):
+    import alcf_tokens.auth as auth_mod
+
+    class FakeApp:
+        token_storage = type("S", (), {"token_storage": _FakeStorage(data)})()
+
+    monkeypatch.setattr(auth_mod, "build_user_app", lambda *a, **k: FakeApp())
+
+
+def test_alcf_token_stored_true_when_inference_token_present(monkeypatch):
+    import argopinion.utils.secrets as secrets_mod
+    _fake_alcf_storage(monkeypatch, {"681c10cc-f684-4540-bcd7-0b4df3bc26ef": _FakeTokenData()})
+    assert secrets_mod.alcf_token_stored() is True
+
+
+def test_alcf_token_stored_false_when_only_unrelated_service_token(monkeypatch):
+    import argopinion.utils.secrets as secrets_mod
+    _fake_alcf_storage(monkeypatch, {"6be511f6-a071-471f-9bc0-02a0d0836723": _FakeTokenData()})  # IRI only
+    assert secrets_mod.alcf_token_stored() is False
+
+
+def test_alcf_token_stored_expiry_checked_without_refresh_token(monkeypatch):
+    import time as _time
+
+    import argopinion.utils.secrets as secrets_mod
+    future = _time.time() + 3600
+    past = _time.time() - 10
+    _fake_alcf_storage(monkeypatch, {"681c10cc-f684-4540-bcd7-0b4df3bc26ef": _FakeTokenData(refresh_token=None, expires_at_seconds=future)})
+    assert secrets_mod.alcf_token_stored() is True
+    _fake_alcf_storage(monkeypatch, {"681c10cc-f684-4540-bcd7-0b4df3bc26ef": _FakeTokenData(refresh_token=None, expires_at_seconds=past)})
+    assert secrets_mod.alcf_token_stored() is False
+
+
+def test_alcf_token_stored_true_with_explicit_credential(monkeypatch):
+    import argopinion.utils.secrets as secrets_mod
+    _fake_alcf_storage(monkeypatch, {})
+    monkeypatch.setenv("ALCF_INFERENCE_API_KEY", "explicit-key")
+    assert secrets_mod.alcf_token_stored() is True
+
+
+def test_alcf_token_stored_false_when_storage_empty(monkeypatch):
+    import argopinion.utils.secrets as secrets_mod
+    _fake_alcf_storage(monkeypatch, {})
+    assert secrets_mod.alcf_token_stored() is False
+
+
+def test_alcf_token_stored_none_on_error(monkeypatch):
+    import alcf_tokens.auth as auth_mod
+
+    import argopinion.utils.secrets as secrets_mod
+    def boom(*a, **k):
+        raise RuntimeError("no storage")
+    monkeypatch.setattr(auth_mod, "build_user_app", boom)
+    assert secrets_mod.alcf_token_stored() is None

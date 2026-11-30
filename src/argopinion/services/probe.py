@@ -27,12 +27,49 @@ def _anthropic_text(data: Any) -> str:
 
 
 def _openai_text(data: Any) -> str:
-    if isinstance(data, dict):
-        for choice in data.get("choices") or []:
-            msg = choice.get("message") if isinstance(choice, dict) else None
-            if isinstance(msg, dict) and msg.get("content"):
-                return str(msg["content"])
+    if not isinstance(data, dict):
+        return ""
+    for choice in data.get("choices") or []:
+        msg = choice.get("message") if isinstance(choice, dict) else None
+        if isinstance(msg, dict):
+            content = msg.get("content")
+            if isinstance(content, str) and content.strip():
+                return content
+            # OpenAI-compatible gateways sometimes return content as a list of parts.
+            if isinstance(content, list):
+                for part in content:
+                    if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"].strip():
+                        return str(part["text"])
     return ""
+
+
+def _responses_text(data: Any) -> str:
+    if not isinstance(data, dict):
+        return ""
+    for item in data.get("output") or []:
+        if not isinstance(item, dict):
+            continue
+        for block in item.get("content") or []:
+            if isinstance(block, dict) and block.get("type") in ("output_text", "text"):
+                text = block.get("text")
+                if isinstance(text, str) and text.strip():
+                    return text
+    return ""
+
+
+def _responses_failure(data: Any) -> str | None:
+    if not isinstance(data, dict):
+        return "unexpected non-object response body"
+    status = data.get("status")
+    if status in ("failed", "incomplete", "cancelled"):
+        details = data.get("incomplete_details") or data.get("error")
+        reason = ""
+        if isinstance(details, dict):
+            reason = str(details.get("reason") or details.get("message") or details.get("code") or "")
+        elif details:
+            reason = str(details)
+        return f"response status={status}" + (f" ({reason[:120]})" if reason else "")
+    return None
 
 
 def _ok_detail(text: str) -> str:
@@ -51,7 +88,7 @@ def probe_anthropic(
 ) -> TestResult:
     """POST {base}/v1/messages with a small output limit."""
     url = f"{base.rstrip('/')}/v1/messages"
-    body = {"model": model, "max_tokens": 16, "messages": [{"role": "user", "content": "Reply with pong."}]}
+    body = {"model": model, "max_tokens": 64, "messages": [{"role": "user", "content": "Reply with pong."}]}
     headers = {"anthropic-version": "2023-06-01"}
     if token and auth_style == "x-api-key":
         headers["x-api-key"] = token
@@ -60,7 +97,12 @@ def probe_anthropic(
         data, latency = post_json(url, body, token=token, headers=headers, timeout=timeout)
     except ProviderError as e:
         return TestResult(harness, False, detail=_redact(str(e), token), backend=backend, model=model)
-    return TestResult(harness, True, latency_ms=latency, detail=_redact(_ok_detail(_anthropic_text(data)), token),
+    text = _anthropic_text(data)
+    if not text.strip():
+        reason = data.get("stop_reason") if isinstance(data, dict) else None
+        detail = f"empty response (stop_reason={reason})" if reason else "empty response"
+        return TestResult(harness, False, detail=detail, backend=backend, model=model)
+    return TestResult(harness, True, latency_ms=latency, detail=_redact(_ok_detail(text), token),
                       backend=backend, model=model)
 
 
@@ -76,7 +118,7 @@ def probe_openai(
 ) -> TestResult:
     """POST {base}/chat/completions with a small output limit."""
     url = f"{base.rstrip('/')}/chat/completions"
-    body = {"model": model, "max_tokens": 16, "messages": [{"role": "user", "content": "Reply with pong."}]}
+    body = {"model": model, "max_tokens": 64, "messages": [{"role": "user", "content": "Reply with pong."}]}
     headers = {"x-api-key": token} if token and auth_style == "x-api-key" else None
     try:
         data, latency = post_json(url, body, token=token, headers=headers, timeout=timeout)
@@ -89,7 +131,17 @@ def probe_openai(
             data, latency = post_json(url, body, token=token, headers=headers, timeout=timeout)
         except ProviderError as retry_error:
             return TestResult(harness, False, detail=_redact(str(retry_error), token), backend=backend, model=model)
-    return TestResult(harness, True, latency_ms=latency, detail=_redact(_ok_detail(_openai_text(data)), token),
+    text = _openai_text(data)
+    if not text.strip():
+        finish = None
+        if isinstance(data, dict):
+            for choice in data.get("choices") or []:
+                if isinstance(choice, dict) and choice.get("finish_reason"):
+                    finish = choice["finish_reason"]
+                    break
+        detail = f"empty completion (finish_reason={finish})" if finish else "empty completion"
+        return TestResult(harness, False, detail=detail, backend=backend, model=model)
+    return TestResult(harness, True, latency_ms=latency, detail=_redact(_ok_detail(text), token),
                       backend=backend, model=model)
 
 
@@ -105,21 +157,17 @@ def probe_responses(
 ) -> TestResult:
     """POST {base}/responses with a small output limit."""
     url = f"{base.rstrip('/')}/responses"
-    body = {"model": model, "max_output_tokens": 16, "input": "Reply with pong."}
+    body = {"model": model, "max_output_tokens": 64, "input": "Reply with pong."}
     headers = {"x-api-key": token} if token and auth_style == "x-api-key" else None
     try:
         data, latency = post_json(url, body, token=token, headers=headers, timeout=timeout)
     except ProviderError as e:
         return TestResult(harness, False, detail=_redact(str(e), token), backend=backend, model=model)
-    text = ""
-    if isinstance(data, dict):
-        for item in data.get("output") or []:
-            if isinstance(item, dict):
-                for block in item.get("content") or []:
-                    if isinstance(block, dict) and block.get("type") == "output_text" and block.get("text"):
-                        text = str(block["text"])
-                        break
-            if text:
-                break
-    return TestResult(harness, True, latency_ms=latency, detail=_redact(_ok_detail(text), token),
-                      backend=backend, model=model)
+    text = _responses_text(data)
+    if text.strip():
+        # Truncation (status=incomplete with partial text) still proves the model is
+        # reachable and the credential works — only report failure when there is nothing.
+        return TestResult(harness, True, latency_ms=latency, detail=_redact(_ok_detail(text), token),
+                          backend=backend, model=model)
+    failure = _responses_failure(data) or "response contained no output text"
+    return TestResult(harness, False, detail=failure, backend=backend, model=model)

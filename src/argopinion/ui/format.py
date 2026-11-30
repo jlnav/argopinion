@@ -13,7 +13,7 @@ BACKEND_LABELS = {
 
 BACKEND_COLORS = {
     "argo": "blue",
-    "asksage": "amber",
+    "asksage": "red",
     "alcf": "green",
 }
 

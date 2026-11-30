@@ -15,6 +15,7 @@ import logging
 import os
 import stat
 import tempfile
+import time
 from pathlib import Path
 from typing import Literal
 
@@ -268,3 +269,41 @@ def validate_key(provider: str, api_key: str) -> bool:
         return bool(cls(api_key=api_key).validate_key(api_key))
     except (ImportError, AttributeError, NotImplementedError):
         return False
+
+
+_INFERENCE_RESOURCE_SERVER = "681c10cc-f684-4540-bcd7-0b4df3bc26ef"
+
+
+def alcf_token_stored() -> bool | None:
+    """Best-effort, offline check: is an ALCF credential likely to work?
+
+    Returns True when an explicit credential is configured (keyring/fallback/env var,
+    same chain as :func:`resolve_token`) or when alcf-tokens holds an inference token
+    (a refresh token, or an access token that has not expired). Returns False when we
+    can positively tell there is none; None only when even the check itself fails.
+    Performs no network I/O.
+    """
+    try:
+        if get_key("alcf"):
+            return True
+    except Exception as exc:  # noqa: BLE001 - unreadable keyring: fall through to storage check
+        log.debug("get_key(alcf) failed, trying alcf-tokens storage: %s", exc)
+    try:
+        import alcf_tokens.auth as _auth
+
+        app = _auth.build_user_app(_auth.ServiceName.inference)
+        storage = app.token_storage.token_storage
+        data = storage.get_token_data_by_resource_server()
+    except Exception:  # noqa: BLE001 - any failure means "unknown", not "logged out"
+        return None
+    if not isinstance(data, dict):
+        return None
+    token = data.get(_INFERENCE_RESOURCE_SERVER)
+    if token is None:
+        return False
+    if getattr(token, "refresh_token", None):
+        return True  # globus refreshes the access token on next use
+    expires = getattr(token, "expires_at_seconds", None)
+    if isinstance(expires, (int, float)):
+        return expires > time.time()
+    return True
