@@ -344,6 +344,12 @@ class MakiHarness:
             if mid not in ids:
                 where = f"{ep.backend}/{ep.cluster}" if ep.cluster else ep.backend
                 warnings.append(f"{self.name} ({ep.opencode_id}): model {mid!r} is not in the catalog for {where}")
+            elif mid not in syncable:
+                where = f"{ep.backend}/{ep.cluster}" if ep.cluster else ep.backend
+                warnings.append(
+                    f"{self.name} ({ep.opencode_id}): default model {mid!r} is not recommended/tool-capable for {where}; "
+                    "pick a recommended default (e.g. muse-spark-bf16 / inkling-2-small / gemma-4-31B-it)"
+                )
         return warnings
 
     def test_call(self) -> TestResult:

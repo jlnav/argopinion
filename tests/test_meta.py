@@ -198,6 +198,30 @@ def test_universal_entry_matches_any_backend(monkeypatch):
     assert m.recommended is True
 
 
+def test_priority_merged_into_modelinfo(monkeypatch):
+    monkeypatch.setattr(meta, "_load_bundled", lambda: {
+        "musesparkbf16": [{"display_name": "Muse Spark", "priority": 1, "backends": ["alcf"]}],
+        "inkling2small": [{"display_name": "Inkling", "priority": 2, "backends": ["alcf"]}],
+    })
+    a = _model("muse-spark-bf16", provider="alcf")
+    b = _model("inkling-2-small", provider="alcf")
+    meta.merge_meta([a, b])
+    assert a.priority == 1
+    assert b.priority == 2
+
+
+def test_priority_lowest_merged_wins(monkeypatch):
+    monkeypatch.setattr(meta, "_load_bundled", lambda: {
+        "gptoss120b": [
+            {"display_name": "Org", "priority": 9, "backends": ["alcf"]},
+            {"display_name": "Alt", "priority": 2, "backends": ["alcf"]},
+        ],
+    })
+    m = _model("gpt-oss-120b", provider="alcf")
+    meta.merge_meta([m])
+    assert m.priority == 2
+
+
 def test_backend_specific_entry_preferred_over_universal(monkeypatch):
     monkeypatch.setattr(meta, "_load_bundled", lambda: {
         "gptx": [{"display_name": "Universal", "recommended": False},

@@ -119,6 +119,19 @@ def test_offered_models_default_is_recommended_tools(cached):
     assert {m.id for m in offered_models(argo, "claude-code", show_all=True)} == {m.id for m in argo}
 
 
+def test_sort_models_prefers_priority_over_alphabetical():
+    from argopinion.providers.base import ModelInfo
+    from argopinion.ui.pages.harnesses import _sort_models
+
+    a = ModelInfo("google/gemma-4-26B-A4B-it", "A", "alcf-sophia", cluster="sophia", supports_tools=True, recommended=True)
+    b = ModelInfo("google/gemma-4-31B-it", "B", "alcf-sophia", cluster="sophia", supports_tools=True, recommended=True, priority=1)
+    c = ModelInfo("openai/gpt-oss-120b", "C", "alcf-sophia", cluster="sophia", supports_tools=True, recommended=True, priority=2)
+    # alphabetical would put A first; priority must put B then C first
+    assert [_sort_models([a, b, c], "maki")[0].id for _ in [0]] == ["google/gemma-4-31B-it"]
+    ids = [m.id for m in _sort_models([a, b, c], "maki")]
+    assert ids == ["google/gemma-4-31B-it", "openai/gpt-oss-120b", "google/gemma-4-26B-A4B-it"]
+
+
 def test_offered_models_always_keeps_the_currently_configured_model(cached):
     from argopinion.ui.pages.harnesses import offered_models
 

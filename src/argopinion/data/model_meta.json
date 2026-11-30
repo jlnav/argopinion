@@ -275,7 +275,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 8
     },
     "claude-fable-5-1": {
       "display_name": "claude-fable-5-1",
@@ -575,7 +576,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 3
     },
     "genslm-test/genslm-esmc-300M-aminoacid": {
       "display_name": "genslm-test/genslm-esmc-300M-aminoacid",
@@ -779,7 +781,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 3
     },
     "google/gemma-4-31B-it-262k": {
       "display_name": "Gemma 4 31B IT (262K)",
@@ -791,7 +794,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 4
     },
     "google/gemma-4-E4B-it": {
       "display_name": "Gemma 4 E4B IT",
@@ -1283,7 +1287,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 5
     },
     "gpt61sol": {
       "display_name": "GPT-6.1-sol",
@@ -1331,7 +1336,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 2
     },
     "inkling-bf16": {
       "display_name": "Inkling (bf16)",
@@ -1343,7 +1349,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 6
     },
     "meta-llama/Llama-3.2-90B-Vision-Instruct": {
       "display_name": "meta-llama/Llama-3.2-90B-Vision-Instruct",
@@ -1451,7 +1458,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 7
     },
     "mistral-large-4-nvfp4": {
       "display_name": "Mistral Large 4 NVFP4",
@@ -1463,7 +1471,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 7
     },
     "mistralai/Devstral-2-123B-Instruct-2512": {
       "display_name": "mistralai/Devstral-2-123B-Instruct-2512",
@@ -1523,7 +1532,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 1
     },
     "nemotron-3-ultra": {
       "display_name": "nemotron-3-ultra",
@@ -1547,7 +1557,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 9
     },
     "nvidia/nemotron-3-super-120b": {
       "display_name": "nvidia/nemotron-3-super-120b",
@@ -1571,7 +1582,8 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true
+      "recommended": true,
+      "priority": 5
     },
     "openai/gpt-oss-20b": {
       "display_name": "openai/gpt-oss-20b",

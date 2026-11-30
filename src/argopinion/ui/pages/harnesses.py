@@ -97,9 +97,13 @@ def offered_models(models: list, harness: str, *, show_all: bool, keep: str | No
 
 
 def _sort_models(models: list, harness: str) -> list:
+    def _prio(m: Any) -> tuple[int, int]:
+        v = getattr(m, "priority", None)
+        return (v is None, v if v is not None else 0)
+
     if harness == "claude-code":
-        return sorted(models, key=lambda m: (not _is_anthropic_ok(m), not m.recommended, not m.supports_tools, m.id))
-    return sorted(models, key=lambda m: (not m.recommended, not m.supports_tools, m.id))
+        return sorted(models, key=lambda m: (not _is_anthropic_ok(m), not m.recommended, not m.supports_tools, _prio(m), m.id))
+    return sorted(models, key=lambda m: (not m.recommended, not m.supports_tools, _prio(m), m.id))
 
 
 def _model_label(model: Any, harness: str) -> str:

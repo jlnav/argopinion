@@ -363,6 +363,28 @@ def test_check_warnings_malformed_toml_returns_empty(isolated_home):
     assert MakiHarness().check_warnings(_catalog()) == []
 
 
+def test_check_warnings_default_not_recommended(isolated_home):
+    data = {
+        "alcf-inference-sophia": {
+            "display_name": "ALCF Inference Sophia",
+            "protocol": "openai",
+            "base_url": "https://inference-api.alcf.anl.gov/resource_server/sophia/vllm/v1",
+            "default_model": "meta-llama/Llama-3.3-70B-Instruct",
+            "models": [{"id": "meta-llama/Llama-3.3-70B-Instruct", "tier": "medium"}],
+        },
+    }
+    path = isolated_home / ".config" / "maki" / "providers.toml"
+    _write_toml(path, data)
+    cat = _catalog()
+    # make the sophia default present but no longer recommended/tool-capable
+    for m in cat.providers["alcf"].models:
+        if m.id == "meta-llama/Llama-3.3-70B-Instruct":
+            m.recommended = False
+    warnings = MakiHarness().check_warnings(cat)
+    assert any("not recommended/tool-capable" in w for w in warnings)
+    assert any("default model" in w for w in warnings)
+
+
 def test_check_warnings_cluster_scoped(isolated_home):
     data = {
         "alcf-inference-tara": {
@@ -560,3 +582,4 @@ def test_sync_nonrecommended_prune_opt_in(cfg):
     ids = {m["id"] for m in _read_toml(cfg)["argo"]["models"]}
     assert "gpt6luna" not in ids
     assert "gpt-new" in ids
+

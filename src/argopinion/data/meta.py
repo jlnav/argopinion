@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 AA_API_KEY_ENV = "ANLAI_AA_API_KEY"
 AA_MODELS_URL = "https://artificialanalysis.ai/api/v2/language/models/free"
 _AA_MAX_PAGES = 50
-_META_FIELDS = ("display_name", "price_in", "price_out", "aa_score", "context_length", "recommended")
+_META_FIELDS = ("display_name", "price_in", "price_out", "aa_score", "context_length", "recommended", "priority")
 
 
 def _key(model_id: str) -> str:
@@ -92,7 +92,7 @@ def _load_bundled() -> dict[str, list[dict[str, Any]]]:
 
 
 def _merge_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
-    """Collapse same-key entries into one (first non-null wins; any truthy ``recommended`` wins)."""
+    """Collapse same-key entries into one (first non-null wins; any truthy ``recommended`` wins; lowest ``priority`` wins)."""
     merged: dict[str, Any] = {"backends": []}
     for e in entries:
         for b in e.get("backends") or []:
@@ -102,6 +102,9 @@ def _merge_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
         if f == "recommended":
             vals = [e.get("recommended") for e in entries if e.get("recommended") is not None]
             merged[f] = any(bool(v) for v in vals) if vals else None
+        elif f == "priority":
+            vals = [e.get("priority") for e in entries if e.get("priority") is not None]
+            merged[f] = min(vals) if vals else None  # type: ignore[arg-type]
         else:
             merged[f] = next((e.get(f) for e in entries if e.get(f) is not None), None)
     return merged
@@ -170,7 +173,7 @@ def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
     """Merge curated metadata into provider-supplied ``ModelInfo``s. Mutates and returns ``models``.
 
     The bundled/AA meta is the source of truth for its own fields — ``display_name``,
-    ``context_length``, ``price_in``/``price_out``, ``aa_score`` and ``recommended`` —
+    ``context_length``, ``price_in``/``price_out``, ``aa_score``, ``recommended`` and ``priority`` —
     so meta values override provider values whenever present (meta is
     curated). Provider-derived fields (``supports_tools``, ``supports_vision`` and anything
     not carried by meta) are kept from the provider. Lookup is by normalized id scoped to
@@ -200,6 +203,9 @@ def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
             m.aa_score = aa_score
         if entry.get("recommended") is not None:
             m.recommended = bool(entry["recommended"])
+        priority = _to_int(entry.get("priority"))
+        if priority is not None:
+            m.priority = priority
     return models
 
 

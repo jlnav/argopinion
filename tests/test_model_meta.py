@@ -31,7 +31,7 @@ REQUIRED_FIELDS = (
     "recommended",
     "backends",
 )
-NUMERIC_FIELDS = ("price_in", "price_out", "aa_score", "context_length")
+NUMERIC_FIELDS = ("price_in", "price_out", "aa_score", "context_length", "priority")
 
 
 def _models() -> dict:
@@ -66,7 +66,7 @@ def test_all_entries_have_required_fields_and_valid_backends():
             datetime.fromisoformat(released)  # raises ValueError on malformed dates
 
         for f in NUMERIC_FIELDS:
-            v = entry[f]
+            v = entry.get(f)
             assert v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)), \
                 f"{model_id}: {f} must be a number or null, got {v!r}"
 
