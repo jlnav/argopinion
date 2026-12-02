@@ -31,20 +31,72 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import shutil
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
 
 import tomli_w
 
 from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_for
 from ..utils.fs import atomic_write, unified_diff
-from .base import HarnessStatus, IncompatibleSelection, Selection, SyncResult, TestResult, is_syncable_model
+from .base import (
+    HarnessStatus,
+    IncompatibleSelection,
+    Selection,
+    SyncResult,
+    TestResult,
+    is_syncable_model,
+)
 
 if TYPE_CHECKING:
     from ..data.catalog import Catalog
     from ..providers.base import ModelInfo
+
+
+_SECRET_KEY_RE = re.compile(r"api[^a-z0-9]*key|token|secret|password|credential|authorization", re.IGNORECASE)
+_URL_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:)?//", re.IGNORECASE)
+_URL_KEY_RE = re.compile(r"url", re.IGNORECASE)
+
+
+def _redacted_url(value: str) -> str:
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return "***"
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = "***@" + netloc.rsplit("@", 1)[1]
+    return urlunsplit((parts.scheme, netloc, parts.path, "***" if parts.query else "", "***" if parts.fragment else ""))
+
+
+def _redacted_toml(text: str) -> str:
+    def mask(value: Any, url_key: bool = False) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: "***" if _SECRET_KEY_RE.search(key) else mask(item, bool(_URL_KEY_RE.search(key)))
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [mask(item, url_key) for item in value]
+        if isinstance(value, str):
+            normalized = value.strip().replace("\n", "").replace("\r", "").replace("\t", "")
+            if _URL_RE.match(normalized):
+                return _redacted_url(normalized)
+            if url_key and value:
+                return "***"
+        return value
+
+    return tomli_w.dumps(mask(tomllib.loads(text))) if text else ""
+
+
+def _safe_diff(old: str, new: str, path: Path) -> str:
+    if old == new:
+        return ""
+    diff = unified_diff(_redacted_toml(old), _redacted_toml(new), path)
+    return diff or "Configuration changed (sensitive values and formatting omitted).\n"
 
 
 def _protocols(m: ModelInfo) -> list[str]:
@@ -269,10 +321,10 @@ class MakiHarness:
                     existing = []
                     block["models"] = existing
                 existing_ids = {e.get("id") for e in existing if isinstance(e, dict) and isinstance(e.get("id"), str)}
-                for mid, m in cat.items():
-                    if mid in syncable and mid not in existing_ids:
-                        existing.append(_model_entry(m, mid))
-                        existing_ids.add(mid)
+                for model_id, m in cat.items():
+                    if model_id in syncable and model_id not in existing_ids:
+                        existing.append(_model_entry(m, model_id))
+                        existing_ids.add(model_id)
                 for entry in list(existing):
                     mid = entry.get("id") if isinstance(entry, dict) else None
                     if isinstance(mid, str) and mid not in cat:
@@ -323,7 +375,7 @@ class MakiHarness:
         return data
 
     def preview(self, sel: Selection | None, catalog: Catalog) -> str:
-        return unified_diff(self._raw(), self._new_text(sel, catalog), self.config_path)
+        return _safe_diff(self._raw(), self._new_text(sel, catalog), self.config_path)
 
     def sync(self, sel: Selection | None, catalog: Catalog, dry_run: bool = False) -> SyncResult:
         path = self.config_path
@@ -331,7 +383,7 @@ class MakiHarness:
         new = self._new_text(sel, catalog)
         if new == old:
             return SyncResult(self.name, updated=False)
-        diff = unified_diff(old, new, path)
+        diff = _safe_diff(old, new, path)
         if dry_run:
             return SyncResult(self.name, updated=False, diff=diff)
         backup = atomic_write(path, new, backup=True)

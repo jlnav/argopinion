@@ -85,13 +85,16 @@ def models_page() -> None:
             if btn is not None:
                 btn.props("loading")
             try:
-                new_catalog, diff = await run.io_bound(discovery.refresh_all, force=True)
+                result = await run.io_bound(discovery.refresh_all, force=True)
             except Exception as exc:  # noqa: BLE001 - surface, never crash the page
                 ui.notify(f"Refresh failed: {exc}", type="negative", multi_line=True)
-                btn = state.get("refresh_btn")
+                return
+            finally:
                 if btn is not None:
                     btn.props(remove="loading")
+            if result is None:
                 return
+            new_catalog, diff = result
             _load_state(state, new_catalog)
             parts = []
             if diff.added:

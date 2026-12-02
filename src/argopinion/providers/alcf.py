@@ -164,7 +164,7 @@ def _supported(value: Any) -> bool:
 def _as_int(value: Any) -> int | None:
     try:
         return int(value) if value is not None else None
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -173,19 +173,25 @@ def _parse_model(obj: dict, cluster: str, framework: str, base_url: str) -> Mode
     if not model_id:
         return None
     model_id = str(model_id)
-    caps = obj.get("capabilities") if isinstance(obj.get("capabilities"), dict) else {}
-    protocols = caps.get("api_protocols") or []
+    caps = obj.get("capabilities")
+    if not isinstance(caps, dict):
+        caps = {}
+    protocols = caps.get("api_protocols")
     if isinstance(protocols, str):
         protocols = [protocols]
+    elif not isinstance(protocols, list):
+        protocols = []
     protocols = [str(p) for p in protocols]
-    modalities = caps.get("input_modalities") or ["text"]
+    modalities = caps.get("input_modalities")
     if isinstance(modalities, str):
         modalities = [modalities]
+    elif not isinstance(modalities, list):
+        modalities = ["text"]
     context = _as_int(caps.get("context_window_tokens")) or _as_int(obj.get("max_model_len"))
     if "tool_calling" in caps:
         tools = _supported(caps.get("tool_calling"))
     else:
-        tools = bool(obj.get("enable_auto_tool_choice", False))
+        tools = _supported(obj.get("enable_auto_tool_choice", False))
 
     metadata: dict[str, Any] = dict(caps)
     for key in _VLLM_EXTRAS:
@@ -207,7 +213,7 @@ def _parse_model(obj: dict, cluster: str, framework: str, base_url: str) -> Mode
         context_length=context,
         supports_tools=tools,
         supports_vision="image" in modalities,
-        supports_streaming=bool(caps.get("streaming", True)),
+        supports_streaming=_supported(caps.get("streaming", True)),
         is_free=True,
         metadata=metadata,
     )

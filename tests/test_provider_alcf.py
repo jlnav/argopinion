@@ -195,3 +195,28 @@ def test_parse_model_tool_calling_string_false():
         "sophia", "vllm", "https://example/v1",
     )
     assert info3 is not None and info3.supports_tools is False
+
+
+@pytest.mark.parametrize("capabilities", [None, "invalid", {"api_protocols": 42, "input_modalities": 42}])
+def test_parse_model_invalid_capabilities(capabilities):
+    from argopinion.providers import alcf
+
+    info = alcf._parse_model(
+        {"id": "x", "capabilities": capabilities, "enable_auto_tool_choice": "false"},
+        "sophia", "vllm", "https://example/v1",
+    )
+    assert info is not None
+    assert info.metadata["api_protocols"] == []
+    assert not info.supports_vision and not info.supports_tools
+
+
+def test_parse_model_supported_flags_and_overflow():
+    from argopinion.providers import alcf
+
+    info = alcf._parse_model(
+        {"id": "x", "capabilities": {"streaming": "false", "context_window_tokens": float("inf")}},
+        "sophia", "vllm", "https://example/v1",
+    )
+    assert info is not None
+    assert not info.supports_streaming
+    assert info.context_length is None

@@ -56,7 +56,7 @@ def _to_float(value: Any) -> float | None:
         return None
     try:
         f = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return f if math.isfinite(f) else None
 
@@ -78,7 +78,7 @@ def _load_bundled() -> dict[str, list[dict[str, Any]]]:
     for model_id, entry in (raw.get("models") or {}).items():
         if not isinstance(entry, dict):
             continue
-        rec = {f: entry.get(f) for f in _META_FIELDS}
+        rec = {f: entry[f] for f in _META_FIELDS if f in entry}
         backends: list[str] = []
         for b in entry.get("backends") or []:
             b = str(b).strip().lower()
@@ -97,14 +97,17 @@ def _merge_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
             if b not in merged["backends"]:
                 merged["backends"].append(b)
     for f in _META_FIELDS:
+        present = [e[f] for e in entries if f in e]
+        if not present:
+            continue
+        vals = [v for v in present if v is not None]
         if f == "recommended":
-            vals = [e.get("recommended") for e in entries if e.get("recommended") is not None]
             merged[f] = any(bool(v) for v in vals) if vals else None
         elif f == "priority":
-            vals = [e.get("priority") for e in entries if e.get("priority") is not None]
-            merged[f] = min(vals) if vals else None  # type: ignore[arg-type]
+            priorities = [n for v in vals if (n := _to_int(v)) is not None]
+            merged[f] = min(priorities) if priorities else (vals[0] if vals else None)
         else:
-            merged[f] = next((e.get(f) for e in entries if e.get(f) is not None), None)
+            merged[f] = vals[0] if vals else None
     return merged
 
 

@@ -65,6 +65,29 @@ def test_detect_all_catches(monkeypatch):
     assert res[1].installed and res[1].error is None
 
 
+def test_detect_all_handles_constructor_and_property_failures(monkeypatch):
+    class ConstructorFails:
+        name = "constructor"
+        config_paths = property(lambda self: [])
+
+        def __init__(self):
+            raise RuntimeError("constructor failed")
+
+    class DetectFails:
+        name = "detect"
+        config_paths = property(lambda self: [Path("/tmp/example")])
+
+        def detect(self):
+            raise RuntimeError("detect failed")
+
+    monkeypatch.setattr(h, "HARNESS_ADAPTERS", (ConstructorFails, DetectFails, _Good))
+    results = h.detect_all()
+    assert [result.name for result in results] == ["constructor", "detect", "good"]
+    assert results[0].config_paths == []
+    assert results[1].config_paths == [Path("/tmp/example")]
+    assert results[2].installed
+
+
 def test_get_adapter(monkeypatch):
     monkeypatch.setattr(h, "HARNESS_ADAPTERS", (_Good,))
     assert isinstance(h.get_adapter("good"), _Good)

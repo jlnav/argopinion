@@ -212,6 +212,145 @@ def test_undo_clears_last_backup(settings_file, catalog):
     assert "last_backup" not in (registry_entry(load_registry(), "claude-code") or {})
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_undo_missing_backup_can_be_retried(settings_file, catalog, legacy):
+    propagate.apply(propagate.build_plan(["claude-code"], SEL, catalog=catalog))
+    registry = load_registry()
+    backup = Path(registry_entry(registry, "claude-code")["last_backup"])
+    backup_bytes = backup.read_bytes()
+    backup.unlink()
+    if legacy:
+        registry.pop("history")
+        save_registry(registry)
+
+    result = propagate.undo_last_sync()
+    assert "missing" in result[0][2]
+    registry = load_registry()
+    assert registry_entry(registry, "claude-code")["last_backup"] == str(backup)
+    assert registry["last_sync_batch"] == ["claude-code"]
+    if not legacy:
+        assert len(registry["history"]) == 1
+
+    backup.write_bytes(backup_bytes)
+    propagate.undo_last_sync()
+    assert settings_file.read_bytes() == ORIGINAL
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_undo_preserves_config_symlink(settings_file, catalog, tmp_path, legacy):
+    target = tmp_path / "linked-settings.json"
+    target.write_bytes(ORIGINAL)
+    settings_file.unlink()
+    settings_file.symlink_to(target)
+    propagate.apply(propagate.build_plan(["claude-code"], SEL, catalog=catalog))
+    assert settings_file.is_symlink()
+    if legacy:
+        registry = load_registry()
+        registry.pop("history")
+        save_registry(registry)
+    propagate.undo_last_sync()
+    assert settings_file.is_symlink()
+    assert target.read_bytes() == ORIGINAL
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("had_backup", [False, True])
+def test_undo_refuses_retargeted_symlink(settings_file, catalog, tmp_path, legacy, had_backup):
+    target = tmp_path / "original.json"
+    if had_backup:
+        target.write_bytes(ORIGINAL)
+    settings_file.unlink()
+    settings_file.symlink_to(target)
+    assert propagate.apply(propagate.build_plan(["claude-code"], SEL, catalog=catalog))[0].updated
+    written = target.read_bytes()
+    unrelated = tmp_path / "unrelated.json"
+    unrelated.write_bytes(b"unrelated")
+    settings_file.unlink()
+    settings_file.symlink_to(unrelated)
+    if legacy:
+        registry = load_registry()
+        registry.pop("history")
+        save_registry(registry)
+
+    out = propagate.undo_last_sync()
+    assert out[0][1] is None and "refusing undo" in out[0][2]
+    assert unrelated.read_bytes() == b"unrelated"
+    assert target.read_bytes() == written
+    registry = load_registry()
+    assert registry["last_sync_batch"] == ["claude-code"]
+    if not legacy:
+        assert len(registry["history"]) == 1
+
+    settings_file.unlink()
+    settings_file.symlink_to(target)
+    assert propagate.undo_last_sync()[0][1] == settings_file
+    assert settings_file.is_symlink()
+    if had_backup:
+        assert target.read_bytes() == ORIGINAL
+    else:
+        assert not target.exists()
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("existing_target", [False, True])
+def test_undo_refuses_regular_file_replaced_by_symlink(settings_file, catalog, tmp_path, legacy, existing_target):
+    propagate.apply(propagate.build_plan(["claude-code"], SEL, catalog=catalog))
+    unrelated = tmp_path / "unrelated.json"
+    if existing_target:
+        unrelated.write_bytes(b"unrelated")
+    settings_file.unlink()
+    settings_file.symlink_to(unrelated)
+    if legacy:
+        registry = load_registry()
+        registry.pop("history")
+        save_registry(registry)
+
+    result = propagate.undo_last_sync()
+    assert result[0][1] is None and "refusing undo" in result[0][2]
+    assert settings_file.is_symlink()
+    if existing_target:
+        assert unrelated.read_bytes() == b"unrelated"
+    else:
+        assert not unrelated.exists()
+    assert load_registry()["last_sync_batch"] == ["claude-code"]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_old_undo_record_refuses_unverifiable_symlink(settings_file, catalog, tmp_path, legacy):
+    target = tmp_path / "target.json"
+    target.write_bytes(ORIGINAL)
+    settings_file.unlink()
+    settings_file.symlink_to(target)
+    propagate.apply(propagate.build_plan(["claude-code"], SEL, catalog=catalog))
+    written = target.read_bytes()
+    registry = load_registry()
+    registry_entry(registry, "claude-code").pop("last_sync_target")
+    if legacy:
+        registry.pop("history")
+    else:
+        registry["history"][0].pop("target")
+    save_registry(registry)
+
+    out = propagate.undo_last_sync()
+    assert out[0][1] is None and "cannot be verified" in out[0][2]
+    assert target.read_bytes() == written
+    assert load_registry()["last_sync_batch"] == ["claude-code"]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_old_undo_record_restores_regular_file(settings_file, catalog, legacy):
+    propagate.apply(propagate.build_plan(["claude-code"], SEL, catalog=catalog))
+    registry = load_registry()
+    registry_entry(registry, "claude-code").pop("last_sync_target")
+    if legacy:
+        registry.pop("history")
+    else:
+        registry["history"][0].pop("target")
+    save_registry(registry)
+    assert propagate.undo_last_sync()[0][1] == settings_file
+    assert settings_file.read_bytes() == ORIGINAL
+
+
 def test_diff_redacts_inline_secrets(settings_file, catalog):
     settings_file.write_text(
         '{\n  "model": "sonnet",\n  "env": {\n'

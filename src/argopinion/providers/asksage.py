@@ -137,6 +137,7 @@ class AskSageVariantProvider:
 
     def _normalize(self, item: dict) -> ModelInfo:
         mid = item["id"]
+        owned_by: str | None
         if self.variant == "anthropic":
             display = item.get("display_name") or mid
             created = _parse_iso(item.get("created_at"))
@@ -246,7 +247,7 @@ class AskSageProvider:
         by_variant = self.list_models_by_variant()
         anth = self.variants.get("anthropic")
         anthropic_unavailable = anth is not None and anth.models_unavailable
-        anthropic_unknown = anth is not None and bool(anth.models_error)
+        anthropic_unknown = anth is not None and "anthropic" in self.last_errors
         merged: dict[str, ModelInfo] = {}
         for v in sorted(by_variant):
             for m in by_variant[v]:

@@ -11,10 +11,10 @@ README spec (Harnesses tab — Sync Center):
 - ``undo_last_sync()`` restores the previous file (exact bytes) for every
   harness touched by the last sync batch.
 - Undo history is kept in a top-level ``history`` list (``{batch, harness,
-  backup[, path]}``, capped at ``HISTORY_CAP``) so repeated syncs can be undone
+  backup[, path, target]}``, capped at ``HISTORY_CAP``) so repeated syncs can be undone
   one batch at a time. Older registries without ``history`` still work:
   ``undo_last_sync()`` falls back to ``last_sync_batch`` + per-entry
-  ``last_backup``.
+  ``last_backup``. Records without a target can only undo paths without symlinks.
 - ``apply()`` re-checks each target file's content hash against what the
   preview saw; if a file changed in between, that harness is refused (nothing
   is written) instead of silently writing something other than the preview.
@@ -31,7 +31,7 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from .. import harnesses as harness_registry
@@ -72,7 +72,7 @@ class PropagationPlan:
         return any(i.diff for i in self.items if i.error is None and i.skipped is None)
 
 
-def _adapter_class(name: str) -> type:
+def _adapter_class(name: str) -> harness_registry.HarnessAdapterClass:
     for cls in harness_registry.HARNESS_ADAPTERS:
         if cls.name == name:
             return cls
@@ -82,7 +82,10 @@ def _adapter_class(name: str) -> type:
 def _make_adapter(name: str, *, prune: bool, force: bool, prune_nonrecommended: bool = False) -> Any:
     cls = _adapter_class(name)
     if name in ("opencode", "maki"):
-        return cls(prune=prune, force=force, prune_nonrecommended=prune_nonrecommended)
+        configurable_cls = cast(
+            type[harness_registry.OpenCodeHarness] | type[harness_registry.MakiHarness], cls
+        )
+        return configurable_cls(prune=prune, force=force, prune_nonrecommended=prune_nonrecommended)
     if name == "claude-code":
         return cls(force=force)
     return cls()
@@ -170,16 +173,10 @@ def _record_sync(
     now: str,
     batch_id: str,
     written: list[str],
+    targets: dict[str, str],
 ) -> None:
     """Persist undo state for one just-written harness; caller saves the registry."""
     name = item.name
-    harness_registry.upsert_entry(
-        registry,
-        name,
-        last_sync=now,
-        last_backup=str(result.backup_path) if result.backup_path else None,
-        config_paths=list(getattr(item.adapter, "config_paths", []) or []),
-    )
     entry: dict[str, Any] = {"batch": batch_id, "harness": name}
     if result.backup_path:
         entry["backup"] = str(result.backup_path)
@@ -187,8 +184,19 @@ def _record_sync(
     if written_path is None:
         paths = list(getattr(item.adapter, "config_paths", []) or [])
         written_path = paths[0] if paths else None
+    target = targets.get(str(written_path)) if written_path is not None else None
     if written_path is not None:
         entry["path"] = str(written_path)
+    if target is not None:
+        entry["target"] = target
+    harness_registry.upsert_entry(
+        registry,
+        name,
+        last_sync=now,
+        last_backup=str(result.backup_path) if result.backup_path else None,
+        last_sync_target=target,
+        config_paths=list(getattr(item.adapter, "config_paths", []) or []),
+    )
     history = [h for h in (registry.get(HISTORY_KEY) or []) if isinstance(h, dict)]
     history.append(entry)
     registry[HISTORY_KEY] = history[-HISTORY_CAP:]
@@ -223,6 +231,9 @@ def apply(plan: PropagationPlan) -> list[SyncResult]:
             results.append(SyncResult(item.name, updated=False, error=stale))
             continue
         try:
+            targets = {
+                str(p): os.path.realpath(p) for p in (getattr(item.adapter, "config_paths", []) or [])
+            }
             result = item.adapter.sync(item.selection, catalog, dry_run=plan.dry_run)
         except Exception as exc:  # noqa: BLE001
             result = SyncResult(item.name, updated=False, error=_err(exc))
@@ -230,7 +241,7 @@ def apply(plan: PropagationPlan) -> list[SyncResult]:
         if result.updated and not plan.dry_run:
             written.append(item.name)
             try:
-                _record_sync(registry, item, result, now=now, batch_id=batch_id, written=written)
+                _record_sync(registry, item, result, now=now, batch_id=batch_id, written=written, targets=targets)
             except Exception as exc:  # noqa: BLE001 - config file already written; surface it
                 suffix = f"registry update failed: {_err(exc)}"
                 result.error = f"{result.error}; {suffix}" if result.error else suffix
@@ -264,33 +275,40 @@ def _config_path(name: str, entry: dict[str, Any]) -> Path | None:
         return None
 
 
-def _restore_one(name: str, path: Path | None, backup: Any) -> tuple[str, Path | None, str]:
+def _restore_one(
+    name: str, path: Path | None, backup: Any, recorded_target: Any = None
+) -> tuple[str, Path | None, str, bool]:
     try:
         if path is None:
-            return (name, None, "no config path recorded; nothing restored")
+            return (name, None, "no config path recorded; nothing restored", False)
+        current_target = Path(os.path.realpath(path))
+        target = Path(recorded_target) if recorded_target else Path(os.path.abspath(path))
+        if current_target != target:
+            return (name, None, f"{path} target changed or cannot be verified; refusing undo", False)
         if backup:
             src = Path(backup)
             if not src.exists():
-                return (name, None, f"backup {src} is missing; nothing restored")
-            safety = backup_file(path) if path.exists() else None
-            _write_bytes_atomic(path, src.read_bytes())
+                return (name, None, f"backup {src} is missing; nothing restored", False)
+            safety = backup_file(target) if target.exists() else None
+            _write_bytes_atomic(target, src.read_bytes())
             msg = f"restored {path} from {src}"
             if safety:
                 msg += f" (pre-undo copy: {safety})"
-            return (name, path, msg)
-        if path.exists():
-            safety = backup_file(path)
-            path.unlink()
-            return (name, path, f"removed {path} (created by last sync; saved to {safety})")
-        return (name, None, f"{path} already absent")
+            return (name, path, msg, True)
+        if target.exists():
+            safety = backup_file(target)
+            target.unlink()
+            return (name, path, f"removed {path} (created by last sync; saved to {safety})", True)
+        return (name, None, f"{path} already absent", True)
     except OSError as exc:
-        return (name, None, f"failed: {exc}")
+        return (name, None, f"failed: {exc}", False)
 
 
 def _clear_last_backup(registry: dict[str, Any], name: str) -> None:
     entry = harness_registry.registry_entry(registry, name)
     if entry is not None:
         entry.pop("last_backup", None)
+        entry.pop("last_sync_target", None)
 
 
 def undo_last_sync(harness: str | None = None) -> list[tuple[str, Path | None, str]]:
@@ -312,16 +330,21 @@ def undo_last_sync(harness: str | None = None) -> list[tuple[str, Path | None, s
         else:
             target = history[-1].get("batch")
             selected = [h for h in history if h.get("batch") == target]
-        selected_ids = {id(h) for h in selected}
+        restored_ids: set[int] = set()
         for entry in selected:
             name = str(entry["harness"])
             if entry.get("path"):
                 path: Path | None = Path(entry["path"])
             else:
                 path = _config_path(name, harness_registry.registry_entry(registry, name) or {})
-            out.append(_restore_one(name, path, entry.get("backup")))
-            _clear_last_backup(registry, name)
-        remaining = [h for h in history if id(h) not in selected_ids]
+            restored_name, restored_path, message, success = _restore_one(
+                name, path, entry.get("backup"), entry.get("target")
+            )
+            out.append((restored_name, restored_path, message))
+            if success:
+                restored_ids.add(id(entry))
+                _clear_last_backup(registry, name)
+        remaining = [h for h in history if id(h) not in restored_ids]
         if remaining:
             registry[HISTORY_KEY] = remaining[-HISTORY_CAP:]
             latest = remaining[-1].get("batch")
@@ -335,13 +358,19 @@ def undo_last_sync(harness: str | None = None) -> list[tuple[str, Path | None, s
     batch = list(registry.get(BATCH_KEY) or [])
     if harness is not None:
         batch = [n for n in batch if n == harness]
+    restored: list[str] = []
     for name in batch:
         entry = harness_registry.registry_entry(registry, name) or {}
         path = _config_path(name, entry)
-        out.append(_restore_one(name, path, entry.get("last_backup")))
-        _clear_last_backup(registry, name)
+        restored_name, restored_path, message, success = _restore_one(
+            name, path, entry.get("last_backup"), entry.get("last_sync_target")
+        )
+        out.append((restored_name, restored_path, message))
+        if success:
+            restored.append(name)
+            _clear_last_backup(registry, name)
     if batch:
-        remaining_batch = [n for n in (registry.get(BATCH_KEY) or []) if n not in batch]
+        remaining_batch = [n for n in (registry.get(BATCH_KEY) or []) if n not in restored]
         if remaining_batch:
             registry[BATCH_KEY] = remaining_batch
         else:

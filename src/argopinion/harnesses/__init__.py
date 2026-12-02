@@ -23,6 +23,7 @@ its class to HARNESS_ADAPTERS — nothing else to teach the UI/CLI.
 from __future__ import annotations
 
 import tomllib
+from contextlib import suppress
 from typing import Any
 
 import tomli_w
@@ -43,7 +44,8 @@ from .maki import MakiHarness
 from .opencode import OpenCodeHarness
 
 # PiHarness (pi.py) is future work and intentionally not registered.
-HARNESS_ADAPTERS: tuple[type, ...] = (ClaudeCodeHarness, OpenCodeHarness, MakiHarness)
+HarnessAdapterClass = type[ClaudeCodeHarness] | type[OpenCodeHarness] | type[MakiHarness]
+HARNESS_ADAPTERS: tuple[HarnessAdapterClass, ...] = (ClaudeCodeHarness, OpenCodeHarness, MakiHarness)
 
 __all__ = [
     "HARNESS_ADAPTERS",
@@ -68,7 +70,7 @@ def adapter_names() -> list[str]:
     return [cls.name for cls in HARNESS_ADAPTERS]
 
 
-def get_adapter(name: str) -> Harness:
+def get_adapter(name: str) -> ClaudeCodeHarness | OpenCodeHarness | MakiHarness:
     """Instantiate the adapter registered under `name` (KeyError if unknown)."""
     for cls in HARNESS_ADAPTERS:
         if cls.name == name:
@@ -128,12 +130,15 @@ def detect_all() -> list[HarnessStatus]:
     results: list[HarnessStatus] = []
     for cls in HARNESS_ADAPTERS:
         name = getattr(cls, "name", cls.__name__)
+        adapter = None
         try:
-            results.append(cls().detect())
+            adapter = cls()
+            results.append(adapter.detect())
         except Exception as e:  # noqa: BLE001 - one broken adapter must not hide the rest
-            paths = list(getattr(cls, "config_paths", []) or [])
-            if not isinstance(paths, list):
-                paths = []
+            paths = []
+            with suppress(Exception):
+                raw_paths = getattr(adapter if adapter is not None else cls, "config_paths", [])
+                paths = list(raw_paths) if isinstance(raw_paths, (list, tuple)) else []
             msg = str(e) or e.__class__.__name__
             results.append(HarnessStatus(name, False, False, paths, error=msg))
     return results

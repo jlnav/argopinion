@@ -17,6 +17,10 @@ only happen on explicit user clicks.
 
 from __future__ import annotations
 
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any
 
 from nicegui import run, ui
@@ -31,7 +35,7 @@ from ...harnesses import (
     save_registry,
     upsert_entry,
 )
-from ...harnesses.base import Selection, SyncResult
+from ...harnesses.base import Selection, SyncResult, TestResult
 from ...providers.alcf import ALCF_CLUSTERS
 from ...services import discovery, propagate
 from ...utils.secrets import alcf_token_stored
@@ -40,6 +44,7 @@ from ..layout import frame
 
 BACKEND_LABELS = {"argo": "Argo", "asksage": "AskSage", "alcf": "ALCF"}
 CLUSTERS = tuple(ALCF_CLUSTERS)
+logger = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------- utils
@@ -157,6 +162,32 @@ def _plan_summary_line(item) -> str:
     return f"{changed} changed line{'s' if changed != 1 else ''}"
 
 
+def _test_adapter(name: str) -> TestResult:
+    return get_adapter(name).test_call()
+
+
+async def _write_io_bound(operation: str, callback: Callable[..., Any], *args: Any) -> Any:
+    def warn() -> None:
+        message = (
+            f"{operation} outcome is unknown: it may still be writing or may have written files. "
+            "Wait for it to finish and check the files and harness registry before retrying."
+        )
+        logger.warning(message)
+        try:
+            ui.notify(message, type="warning", multi_line=True, timeout=0, close_button=True)
+        except Exception:
+            logger.debug("Could not notify client of unknown %s outcome", operation, exc_info=True)
+
+    try:
+        result = await run.io_bound(callback, *args)
+    except asyncio.CancelledError:
+        warn()
+        raise
+    if result is None:
+        warn()
+    return result
+
+
 def _show_results_dialog(results: list[SyncResult], *, title: str, extra_errors: list[tuple[str, str]] | None = None) -> None:
     """Per-harness outcome list with backup paths and an optional test button."""
     testable = [r for r in results if r.updated]
@@ -200,30 +231,30 @@ def _show_results_dialog(results: list[SyncResult], *, title: str, extra_errors:
                 async def run_tests(btn: ui.button) -> None:
                     btn.disable()
                     for name in test_names:
-                        placeholder = None
                         with test_out:
                             placeholder = ui.row().classes("items-center gap-2")
                             with placeholder:
                                 ui.spinner(size="sm")
                                 ui.label(f"testing {name}…").classes("text-xs text-grey-7")
                         try:
-                            res = await run.io_bound(lambda n=name: get_adapter(n).test_call())
+                            res = await run.io_bound(_test_adapter, name)
                         except Exception as exc:  # noqa: BLE001 - test must never crash the dialog
-                            res, err = None, str(exc)
-                        else:
-                            err = None
-                        if placeholder is not None:
                             placeholder.delete()
+                            with test_out:
+                                ui.label(f"✗ {name}: {exc}").classes("text-xs text-red-7")
+                            continue
+                        placeholder.delete()
+                        if res is None:
+                            btn.enable()
+                            return
                         with test_out:
-                            if res is None:
-                                ui.label(f"✗ {name}: {err}").classes("text-xs text-red-7")
+                            latency = f" {res.latency_ms:.0f} ms" if res.latency_ms is not None else ""
+                            if res.ok:
+                                lines = (res.detail or "").strip().splitlines()
+                                detail = lines[0][:160] if lines else "ok"
+                                ui.label(f"✓ {name}{latency} — {detail}").classes("text-xs text-green-8")
                             else:
-                                latency = f" {res.latency_ms:.0f} ms" if res.latency_ms is not None else ""
-                                if res.ok:
-                                    detail = (res.detail or "").strip().splitlines()[0][:160] if res.detail else "ok"
-                                    ui.label(f"✓ {name}{latency} — {detail}").classes("text-xs text-green-8")
-                                else:
-                                    ui.label(f"✗ {name}{latency} — {res.detail}").classes("text-xs text-red-7 whitespace-pre-wrap")
+                                ui.label(f"✗ {name}{latency} — {res.detail}").classes("text-xs text-red-7 whitespace-pre-wrap")
 
                 test_btn = ui.button("Test after sync", icon="play_arrow").props("flat color=primary")
                 test_btn.on_click(lambda: run_tests(test_btn))
@@ -342,6 +373,8 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
                 return
             harness = harness_sel.value
             plan = await run.io_bound(lambda: propagate.build_plan([harness], sel, catalog=_fresh_catalog()))
+            if plan is None:
+                return
             item = plan.items[0] if plan.items else None
             with ui.dialog() as dialog, ui.card().classes("w-full max-w-4xl"):
                 ui.label(f"Preview — {harness}").classes("text-lg font-semibold")
@@ -375,6 +408,8 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
             harness = harness_sel.value
             # First pass: build the plan to show the user exactly what will happen.
             plan = await run.io_bound(lambda: propagate.build_plan([harness], sel, catalog=_fresh_catalog()))
+            if plan is None:
+                return
             item = plan.items[0] if plan.items else None
             if item is None:
                 ui.notify("No plan produced.", type="negative")
@@ -406,7 +441,9 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
                     dialog.close()
                     # Apply the very plan whose diff was shown: its recorded file hashes make
                     # apply() refuse (instead of writing something unseen) if a config changed meanwhile.
-                    results = await run.io_bound(propagate.apply, plan)
+                    results = await _write_io_bound("Apply", propagate.apply, plan)
+                    if results is None:
+                        return
                     _show_results_dialog(results, title=f"Apply — {harness}")
                     refresh = refresh_holder.get("render")
                     if refresh is not None:
@@ -472,13 +509,16 @@ def _sync_center_section(refresh_holder: dict) -> None:
                 async def do_test(btn: ui.button) -> None:
                     btn.disable()
                     try:
-                        res = await run.io_bound(lambda: get_adapter(name).test_call())
+                        res = await run.io_bound(_test_adapter, name)
                     except Exception as exc:  # noqa: BLE001
                         ui.notify(f"{name}: test failed: {exc}", type="negative", multi_line=True)
                     else:
+                        if res is None:
+                            return
                         latency = f" {res.latency_ms:.0f} ms" if res.latency_ms is not None else ""
                         if res.ok:
-                            detail = (res.detail or "").strip().splitlines()[0][:160] if res.detail else "ok"
+                            lines = (res.detail or "").strip().splitlines()
+                            detail = lines[0][:160] if lines else "ok"
                             ui.notify(f"✓ {name}{latency} — {detail}", type="positive", multi_line=True)
                         else:
                             ui.notify(f"✗ {name}{latency} — {res.detail}", type="negative", multi_line=True)
@@ -499,10 +539,10 @@ def _sync_center_section(refresh_holder: dict) -> None:
                     last_backup=entry.get("last_backup"),
                     enabled=bool(entry.get("enabled")),
                     on_toggle=make_toggle(name),
-                    actions=lambda n=name: _registry_card_actions(n, make_test),
+                    actions=partial(_registry_card_actions, name, make_test),
                 )
 
-    def _registry_card_actions(name: str, make_test) -> None:
+    def _registry_card_actions(name: str, make_test: Callable[[str], Callable[[ui.button], Awaitable[None]]]) -> None:
         btn = ui.button("Test", icon="play_arrow").props("flat dense")
         btn.on_click(lambda: make_test(name)(btn))
 
@@ -516,6 +556,8 @@ def _sync_center_section(refresh_holder: dict) -> None:
             return
         finally:
             btn.props(remove="loading")
+        if statuses is None:
+            return
         try:
             registry = load_registry()
             existing = {e.get("name"): e for e in registry.get("harnesses", [])}
@@ -592,6 +634,8 @@ def _sync_center_section(refresh_holder: dict) -> None:
             return
         fresh = _fresh_catalog()
         plan = await run.io_bound(lambda: propagate.build_plan(names, catalog=fresh, dry_run=True))
+        if plan is None:
+            return
         currents: dict[str, Selection | None] = {}
         for item in plan.items:
             if item.adapter is not None:
@@ -654,16 +698,18 @@ def _sync_center_section(refresh_holder: dict) -> None:
                 shown["plan"] = None
                 apply_btn.disable()  # never allow applying a plan the user has not seen
                 catalog_snapshot = fresh
+                prune = prune_cb.value
+                prune_nonrecommended = prune_nr_cb.value
                 plan = await run.io_bound(
                     lambda: propagate.build_plan(
                         names,
                         catalog=catalog_snapshot,
-                        prune=prune_cb.value,
-                        prune_nonrecommended=prune_nr_cb.value,
+                        prune=prune,
+                        prune_nonrecommended=prune_nonrecommended,
                     )
                 )
-                if current != gen["value"]:
-                    return  # a newer refresh superseded this one
+                if plan is None or current != gen["value"]:
+                    return
                 shown["plan"] = plan
                 apply_btn.set_enabled(plan.has_changes)
                 preview_box.clear()
@@ -701,7 +747,9 @@ def _sync_center_section(refresh_holder: dict) -> None:
                     return
                 dialog.close()
                 failed = [(item.name, item.error) for item in plan.items if item.error]
-                results = await run.io_bound(propagate.apply, plan)
+                results = await _write_io_bound("Sync", propagate.apply, plan)
+                if results is None:
+                    return
                 _show_results_dialog(results, title="Sync results", extra_errors=failed)
                 render_registry()
 
@@ -718,6 +766,8 @@ def _sync_center_section(refresh_holder: dict) -> None:
             registry = await run.io_bound(load_registry)
         except Exception as exc:  # noqa: BLE001 - malformed registry
             ui.notify(f"Could not read registry: {exc}", type="negative", multi_line=True)
+            return
+        if registry is None:
             return
         history = [h for h in (registry.get("history") or []) if isinstance(h, dict) and h.get("harness")]
         if history:
@@ -737,7 +787,9 @@ def _sync_center_section(refresh_holder: dict) -> None:
 
             async def confirm() -> None:
                 dialog.close()
-                results = await run.io_bound(propagate.undo_last_sync)
+                results = await _write_io_bound("Undo", propagate.undo_last_sync)
+                if results is None:
+                    return
                 with ui.dialog() as result_dialog, ui.card().classes("w-full max-w-2xl"):
                     ui.label("Undo results").classes("text-lg font-semibold")
                     for name, path, message in results:

@@ -39,15 +39,14 @@ def connect_argo(username: str | None = None) -> ConnectResult:
     try:
         ok: bool | None = provider.validate_key()
     except ProviderError as e:
+        if e.kind != "unreachable":
+            return ConnectResult("argo", False, f"Could not validate username: {e}")
         ok = None
-        warning = str(e)
     else:
-        warning = None
         if ok is False:
             status = provider.status()
             if not status.reachable:
                 ok = None
-                warning = status.error or "Argo unreachable"
             elif status.authenticated:
                 # Some gateways return an empty /models body but are usable.
                 ok = True
@@ -59,8 +58,6 @@ def connect_argo(username: str | None = None) -> ConnectResult:
     config.save_settings(settings)
     if ok is None:
         return ConnectResult("argo", True, f"Argo was unreachable; saved username {username} anyway.", reachable=False)
-    if warning:
-        return ConnectResult("argo", True, f"Saved username {username} ({warning}).", reachable=True)
     return ConnectResult("argo", True, f"Connected to Argo as {username}.", reachable=True)
 
 
@@ -97,10 +94,9 @@ def connect_alcf(cluster: str | None = None) -> ConnectResult:
     try:
         ok = alcf_provider.AlcfProvider(api_key=token, clusters=clusters).validate_key(token)
     except ProviderError as e:
+        if e.kind != "unreachable":
+            return ConnectResult("alcf", False, f"Could not validate token: {e}")
         ok = None
-        warning = str(e)
-    else:
-        warning = None
     if ok is False:
         return ConnectResult("alcf", False, "ALCF rejected the token; run `alcf-tokens login` to re-authenticate.", reachable=True)
     settings = config.load_settings()
@@ -108,7 +104,7 @@ def connect_alcf(cluster: str | None = None) -> ConnectResult:
     enable_provider(settings, "alcf")
     config.save_settings(settings)
     if ok is None:
-        return ConnectResult("alcf", True, f"ALCF was unreachable; saved clusters anyway ({', '.join(clusters)}). {warning or ''}".strip(), reachable=False)
+        return ConnectResult("alcf", True, f"ALCF was unreachable; saved clusters anyway ({', '.join(clusters)}).", reachable=False)
     return ConnectResult("alcf", True, f"Connected to ALCF ({', '.join(clusters)}).", reachable=True)
 
 

@@ -208,3 +208,30 @@ def test_merge_absent_keys_keep_cached_values(monkeypatch):
     assert m.context_length == 100
     assert m.priority == 3
     assert m.recommended is True
+
+
+def test_bundled_absent_fields_preserved_with_collisions(tmp_path, monkeypatch):
+    (tmp_path / "model_meta.json").write_text(
+        '{"models": {"gpt-x": {"priority": "N/A"}, "gptx": {"priority": 2}}}'
+    )
+    monkeypatch.setattr(meta.resources, "files", lambda package: tmp_path)
+    model = _model("gpt-x", score=42.0, recommended=True, priority=8)
+    meta.merge_meta([model])
+    assert model.score == 42.0
+    assert model.recommended is True
+    assert model.priority == 2
+
+
+def test_colliding_invalid_or_null_priorities(monkeypatch):
+    entries = [{"priority": "N/A"}, {"priority": None}]
+    monkeypatch.setattr(meta, "_load_bundled", lambda: {"gptx": entries})
+    model = _model("gpt-x", priority=8)
+    meta.merge_meta([model])
+    assert model.priority == 8
+    entries[0]["priority"] = None
+    meta.merge_meta([model])
+    assert model.priority is None
+
+
+def test_float_conversion_handles_overflow():
+    assert meta._to_float(10**400) is None

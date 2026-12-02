@@ -232,3 +232,25 @@ def test_dedupe_prefers_nonempty_created_when_other_side_missing():
     models = {m.id: m for m in AskSageProvider(api_key=KEY).list_models()}
     assert models["claude-sonnet-4"].created is not None
     assert models["claude-sonnet-4"].created.timestamp() == 1747000000
+
+
+@responses.activate
+def test_unexpected_anthropic_failure_leaves_capability_unknown(monkeypatch):
+    responses.get(OPENAI_URL, json=_fx("openai_models.json"))
+    provider = AskSageProvider(api_key=KEY)
+
+    def fail(_key):
+        raise RuntimeError("unexpected failure")
+
+    monkeypatch.setattr(provider.variants["anthropic"], "_fetch", fail)
+    models = {m.id: m for m in provider.list_models()}
+    assert "anthropic" in provider.last_errors
+    assert models["claude-sonnet-4"].metadata["anthropic_ok"] is None
+    assert models["gpt-4o"].metadata["anthropic_ok"] is False
+
+
+@responses.activate
+def test_openai_owned_by_is_optional():
+    responses.get(OPENAI_URL, json={"data": [{"id": "x"}, {"id": "y", "owned_by": 1}]})
+    models = AskSageVariantProvider(variant="openai", api_key=KEY).list_models()
+    assert all(model.owned_by is None for model in models)

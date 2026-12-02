@@ -120,7 +120,10 @@ def test_resolve_token_alcf_without_alcf_tokens(fallback, monkeypatch):
 def test_resolve_token_alcf_with_alcf_tokens(fallback, monkeypatch):
     pkg = types.ModuleType("alcf_tokens")
     auth = types.ModuleType("alcf_tokens.auth")
-    auth.get_access_token = lambda kind: f"globus-{kind}"
+    from alcf_tokens.auth import ServiceName
+
+    auth.ServiceName = ServiceName
+    auth.get_access_token = lambda kind: "globus-inference" if kind is ServiceName.inference else None
     pkg.auth = auth
     monkeypatch.setitem(sys.modules, "alcf_tokens", pkg)
     monkeypatch.setitem(sys.modules, "alcf_tokens.auth", auth)
@@ -129,7 +132,10 @@ def test_resolve_token_alcf_with_alcf_tokens(fallback, monkeypatch):
 
 
 def test_resolve_token_alcf_tokens_raises(fallback, monkeypatch, mem_keyring):
+    from alcf_tokens.auth import ServiceName
+
     auth = types.ModuleType("alcf_tokens.auth")
+    auth.ServiceName = ServiceName
 
     def boom(kind):
         raise RuntimeError("not authenticated")
@@ -175,6 +181,32 @@ def test_writes_leave_no_tmp_debris(fallback, monkeypatch):
     body = fallback.read_text()
     assert "asksage=one" in body
     assert "alcf=two" in body
+
+
+def test_set_key_does_not_overwrite_unreadable_fallback(fallback, monkeypatch):
+    _write(fallback, "alcf=existing\n")
+    def unavailable(*args, **kwargs):
+        raise RuntimeError()
+
+    def unreadable(*args, **kwargs):
+        raise PermissionError()
+
+    monkeypatch.setattr(sys.modules["keyring"], "set_password", unavailable)
+    monkeypatch.setattr(Path, "read_text", unreadable)
+    with pytest.raises(ValueError, match="Cannot read secrets file"):
+        secrets.set_key("asksage", "new")
+    assert fallback.read_bytes() == b"alcf=existing\n"
+
+
+def test_delete_key_unreadable_fallback_raises(fallback, mem_keyring, monkeypatch):
+    _write(fallback, "asksage=existing\n")
+    def unreadable(*args, **kwargs):
+        raise PermissionError()
+
+    monkeypatch.setattr(Path, "read_text", unreadable)
+    with pytest.raises(ValueError, match="Cannot read secrets file"):
+        secrets.delete_key("asksage")
+    assert fallback.read_bytes() == b"asksage=existing\n"
 
 
 def test_delete_key_insecure_fallback_raises(fallback, mem_keyring):

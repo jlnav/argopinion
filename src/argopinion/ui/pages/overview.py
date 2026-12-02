@@ -151,7 +151,10 @@ def overview_page() -> None:
             async def refresh() -> None:
                 button.props("loading")
                 try:
-                    _, diff = await run.io_bound(discovery.refresh_all, force=True)
+                    result = await run.io_bound(discovery.refresh_all, force=True)
+                    if result is None:
+                        return
+                    _, diff = result
                     parts = []
                     if diff.added:
                         parts.append(f"{len(diff.added)} added")

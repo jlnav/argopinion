@@ -327,6 +327,125 @@ def test_sync_preview_matches_written_and_backup(cfg):
     assert cfg.read_bytes() != before
 
 
+def test_maki_diff_redacts_inline_keys(cfg):
+    data = _read_toml(cfg)
+    data["openrouter"]["api_key"] = "private-key-123"
+    data["argo"]["api_key"] = "private-argo-123"
+    _write_toml(cfg, data)
+    harness = MakiHarness()
+    preview = harness.preview(None, _catalog())
+    result = harness.sync(None, _catalog())
+    for diff in (preview, result.diff):
+        assert diff
+        assert "private-key-123" not in diff
+        assert "private-argo-123" not in diff
+    assert _read_toml(cfg)["openrouter"]["api_key"] == "private-key-123"
+
+
+@pytest.mark.parametrize(
+    ("secret_assignment", "secrets"),
+    [
+        ("'api_key' = 'single-quoted-private'", ["single-quoted-private"]),
+        (r'"api\u005fkey" = "escaped-key-private"', ["escaped-key-private"]),
+        ('"api_key" = """first-private\nsecond-private\nthird-private"""',
+         ["first-private", "second-private", "third-private"]),
+        ("api_key = '''first-literal\nsecond-literal\nthird-literal'''",
+         ["first-literal", "second-literal", "third-literal"]),
+        (('auth_token = """start-private\nline-one-private\nline-two-private\nline-three-private\n'
+          'line-four-private\nend-private"""'),
+         ["start-private", "line-one-private", "line-two-private", "line-three-private", "line-four-private",
+          "end-private"]),
+        ('secret = ["array-private", "other-private"]', ["array-private", "other-private"]),
+        ('credentials = { nested = { "api_key" = "inline-private" } }', ["inline-private"]),
+        ('auth = { "api_key" = "nested-private", label = "visible-label" }', ["nested-private"]),
+        ('"api_key".nested = "dotted-private"', ["dotted-private"]),
+    ],
+)
+def test_maki_diff_redacts_toml_values_before_diff(cfg, secret_assignment, secrets):
+    raw = (
+        '[openrouter]\n'
+        f'{secret_assignment}\n'
+        '# comment-private\n'
+        'display_name = "visible-provider"\n'
+        '[argo]\n'
+        'api_key = "managed-private"\n'
+        'models = []\n'
+    )
+    cfg.write_text(raw, encoding="utf-8")
+    original = _read_toml(cfg)
+    harness = MakiHarness()
+    preview = harness.preview(None, _catalog())
+    dry_run = harness.sync(None, _catalog(), dry_run=True)
+    assert cfg.read_text(encoding="utf-8") == raw
+    result = harness.sync(None, _catalog())
+    for diff in (preview, dry_run.diff, result.diff):
+        assert diff == preview
+        assert "gpt6luna" in diff
+        for secret in [*secrets, "comment-private", "managed-private"]:
+            assert secret not in diff
+    written = _read_toml(cfg)
+    assert written["openrouter"] == original["openrouter"]
+    assert written["argo"]["api_key"] == original["argo"]["api_key"]
+
+
+@pytest.mark.parametrize(
+    ("url", "visible", "secrets"),
+    [
+        ("https://private-user:private-pass@example.test:8443/v1", "https://***@example.test:8443/v1",
+         ["private-user", "private-pass"]),
+        ("https://example.test/v1?key=query-private&mode=other-private", "https://example.test/v1?***",
+         ["query-private", "other-private", "mode="]),
+        ("https://example.test/v1#fragment-private", "https://example.test/v1#***", ["fragment-private"]),
+        ("https://private-user:private-pass@example.test/v1?query-private#fragment-private",
+         "https://***@example.test/v1?***#***",
+         ["private-user", "private-pass", "query-private", "fragment-private"]),
+        ("//private-user:private-pass@example.test/v1?query-private#fragment-private",
+         "//***@example.test/v1?***#***",
+         ["private-user", "private-pass", "query-private", "fragment-private"]),
+        ("https://private-user:private-pass@[bad-host/v1?query-private#fragment-private", "***",
+         ["private-user", "private-pass", "query-private", "fragment-private"]),
+        ("example.test/v1?query-private#fragment-private", "***", ["query-private", "fragment-private"]),
+        ("  https://private-user:private-pass@example.test/v1?query-private#fragment-private  ",
+         "https://***@example.test/v1?***#***",
+         ["private-user", "private-pass", "query-private", "fragment-private"]),
+    ],
+)
+def test_maki_diff_redacts_url_components(cfg, url, visible, secrets):
+    data = _read_toml(cfg)
+    data["argo"].pop("base_url")
+    data["argo"]["base_url"] = url
+    data["argo"]["models"] = [{"id": "gpt-old", "base_url": url}]
+    nested_key = "base_url" if url.startswith("example.test") else "endpoint"
+    data["argo"]["nested"] = {nested_key: [url]}
+    _write_toml(cfg, data)
+    harness = MakiHarness()
+    preview = harness.preview(None, _catalog())
+    dry_run = harness.sync(None, _catalog(), dry_run=True)
+    assert _read_toml(cfg) == data
+    result = harness.sync(None, _catalog())
+    for diff in (preview, dry_run.diff, result.diff):
+        assert diff == preview
+        assert visible in diff
+        assert "gpt6luna" in diff
+        for secret in secrets:
+            assert secret not in diff
+    written = _read_toml(cfg)
+    assert written["argo"]["base_url"] == url
+    assert written["argo"]["models"][0]["base_url"] == url
+    assert written["argo"]["nested"] == data["argo"]["nested"]
+
+
+def test_maki_safe_diff_reports_redacted_only_changes():
+    from argopinion.harnesses.maki import _safe_diff
+
+    old = "api_key = 'old-private'\n"
+    new = 'api_key = "new-private"\n'
+    diff = _safe_diff(old, new, MakiHarness().config_path)
+    assert diff
+    assert "old-private" not in diff and "new-private" not in diff
+    assert not _safe_diff(old, old, MakiHarness().config_path)
+
+
 def test_sync_new_file_has_no_backup(isolated_home, monkeypatch):
     monkeypatch.setenv("ANLAI_ARGO_USER", "jdoe")
     h = MakiHarness()

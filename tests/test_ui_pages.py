@@ -5,8 +5,10 @@ No browser, no network, no extra plugins: anyio (already pulled in by NiceGUI) r
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import json
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from argopinion import config
 from argopinion.data.catalog import Catalog, ProviderCatalog, save_catalog
+from argopinion.providers import ProviderError
 from argopinion.providers.base import ModelInfo, ProviderStatus
 
 pytestmark = pytest.mark.anyio
@@ -84,6 +87,222 @@ async def test_every_page_renders_with_empty_cache(isolated_home):
                            ("/recommend", "not implemented")]:
             await user.open(path)
             await user.should_see(text)
+
+
+@pytest.mark.parametrize(
+    ("path", "button"),
+    [
+        ("/", "Refresh Catalog"),
+        ("/models", "Refresh"),
+        ("/connect", "Validate & Save"),
+        ("/connect", "Connect All"),
+        ("/harnesses", "Preview"),
+        ("/harnesses", "Apply"),
+        ("/harnesses", "Scan"),
+        ("/harnesses", "Undo Last Sync"),
+    ],
+)
+async def test_cancelled_io_does_not_report_success_or_fail(cached, monkeypatch, path, button):
+    from nicegui import run, ui
+
+    async with user_simulation() as user:
+        _register_pages()
+        await user.open(path)
+        called = asyncio.Event()
+        notifications = []
+
+        async def cancelled(*args, **kwargs):
+            called.set()
+
+        monkeypatch.setattr(run, "io_bound", cancelled)
+        monkeypatch.setattr(ui, "notify", lambda *args, **kwargs: notifications.append(args))
+        target = user.find(kind=ui.button, content=button)
+        target.click()
+        await asyncio.wait_for(called.wait(), timeout=1)
+        await asyncio.sleep(0)
+        assert not notifications
+        assert all("loading" not in element.props for element in target.elements)
+        if button == "Preview":
+            await user.should_not_see("Preview — claude-code")
+        if button == "Scan":
+            await user.should_not_see("Scan for Harnesses")
+
+
+@pytest.mark.parametrize(
+    ("action", "confirmation", "operation"),
+    [("Apply", "Apply changes", "Apply"), ("Sync All", "Sync now", "Sync"),
+     ("Undo Last Sync", "Restore backup", "Undo")],
+)
+async def test_cancelled_harness_write_warns_unknown_outcome(cached, claude_home, monkeypatch, action,
+                                                     confirmation, operation):
+    from nicegui import run, ui
+
+    from argopinion.services import propagate
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        monkeypatch.setattr(harnesses, "_enabled_names", lambda: ["claude-code"])
+        plan = propagate.PropagationPlan([propagate.HarnessPlan("claude-code", None, diff="+ change")])
+        monkeypatch.setattr(propagate, "build_plan", lambda *args, **kwargs: plan)
+        monkeypatch.setattr(harnesses, "load_registry", lambda: {"history": [{"harness": "claude-code"}]})
+        calls = []
+        notifications = []
+
+        async def interrupted(callback, *args, **kwargs):
+            if callback in (propagate.apply, propagate.undo_last_sync):
+                calls.append(callback)
+                return None
+            return callback(*args, **kwargs)
+
+        monkeypatch.setattr(run, "io_bound", interrupted)
+        monkeypatch.setattr(ui, "notify", lambda message, **kwargs: notifications.append((message, kwargs)))
+        await user.open("/harnesses")
+        user.find(kind=ui.button, content=action).click()
+        await user.should_see(confirmation)
+        user.find(kind=ui.button, content=confirmation).click()
+        for _ in range(20):
+            if notifications:
+                break
+            await asyncio.sleep(0.01)
+        assert len(calls) == 1
+        assert len(notifications) == 1
+        message, kwargs = notifications[0]
+        assert operation in message and "outcome is unknown" in message and "may still be writing" in message
+        assert "registry before retrying" in message
+        assert kwargs["type"] == "warning"
+        await user.should_not_see("Sync results")
+        await user.should_not_see("Undo results")
+
+
+async def test_cancelled_write_worker_can_finish_after_warning(cached, monkeypatch, tmp_path, caplog):
+    from nicegui import ui
+
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    output = tmp_path / "worker-output"
+    notifications = []
+
+    def worker():
+        started.set()
+        try:
+            if release.wait(timeout=5):
+                output.write_text("written")
+        finally:
+            finished.set()
+        return []
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        await user.open("/harnesses")
+        monkeypatch.setattr(ui, "notify", lambda message, **kwargs: notifications.append(message))
+        with user.client:
+            task = asyncio.create_task(harnesses._write_io_bound("Sync", worker))
+        try:
+            assert await asyncio.to_thread(started.wait, 2)
+            task.cancel()
+            assert await task is None  # NiceGUI 2/3 swallows cancellation
+            assert notifications and "outcome is unknown" in notifications[0]
+            assert "outcome is unknown" in caplog.text
+            assert not output.exists()
+        finally:
+            release.set()
+            assert await asyncio.to_thread(finished.wait, 2)
+        assert output.read_text() == "written"
+
+
+async def test_write_io_bound_reraises_cancel_and_accepts_empty_results(cached, monkeypatch):
+    from nicegui import run, ui
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        await user.open("/harnesses")
+        notifications = []
+        monkeypatch.setattr(ui, "notify", lambda message, **kwargs: notifications.append(message))
+
+        async def cancelled(*args, **kwargs):
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(run, "io_bound", cancelled)
+        with user.client, pytest.raises(asyncio.CancelledError):
+            await harnesses._write_io_bound("Undo", list)
+        assert len(notifications) == 1 and "Undo outcome is unknown" in notifications[0]
+
+        async def empty(*args, **kwargs):
+            return []
+
+        monkeypatch.setattr(run, "io_bound", empty)
+        with user.client:
+            assert await harnesses._write_io_bound("Undo", list) == []
+        assert len(notifications) == 1
+
+        def disconnected(*args, **kwargs):
+            raise RuntimeError("client gone")
+
+        async def interrupted(*args, **kwargs):
+            return None
+
+        monkeypatch.setattr(ui, "notify", disconnected)
+        monkeypatch.setattr(run, "io_bound", interrupted)
+        with user.client:
+            assert await harnesses._write_io_bound("Undo", list) is None
+
+
+async def test_cancelled_sync_preview_cannot_apply(cached, monkeypatch):
+    from nicegui import run, ui
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        monkeypatch.setattr(harnesses, "_enabled_names", lambda: ["claude-code"])
+        called = asyncio.Event()
+
+        async def cancelled(*args, **kwargs):
+            called.set()
+
+        monkeypatch.setattr(run, "io_bound", cancelled)
+        await user.open("/harnesses")
+        user.find(kind=ui.button, content="Sync All").click()
+        await asyncio.wait_for(called.wait(), timeout=1)
+        await asyncio.sleep(0)
+        (button,) = user.find(kind=ui.button, content="Sync now").elements
+        assert not button.enabled
+
+
+@pytest.mark.parametrize("cancelled", [True, False])
+async def test_sync_test_handles_cancel_and_whitespace_detail(cached, monkeypatch, cancelled):
+    from nicegui import run, ui
+
+    from argopinion.harnesses.base import SyncResult, TestResult
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        await user.open("/harnesses")
+        with user.client:
+            harnesses._show_results_dialog([SyncResult("claude-code", True)], title="Sync results")
+        called = asyncio.Event()
+
+        async def probe(*args, **kwargs):
+            called.set()
+            return None if cancelled else TestResult("claude-code", True, detail="  \n  ")
+
+        monkeypatch.setattr(run, "io_bound", probe)
+        user.find(kind=ui.button, content="Test after sync").click()
+        await asyncio.wait_for(called.wait(), timeout=1)
+        await asyncio.sleep(0)
+        await user.should_not_see("testing claude-code")
+        if cancelled:
+            (button,) = user.find(kind=ui.button, content="Test after sync").elements
+            assert button.enabled
+        else:
+            await user.should_see("✓ claude-code — ok")
 
 
 async def test_overview_counts_match_models_default_view(cached):
@@ -205,3 +424,33 @@ def test_connect_alcf_all_clusters_keeps_every_cluster(isolated_home, monkeypatc
     assert svc.connect_alcf(None).ok
     assert set(config.load_settings().alcf_clusters) == set(config.DEFAULT_ALCF_CLUSTERS)
     assert Path(config.config_file()).exists()
+
+
+@pytest.mark.parametrize("kind,ok", [("unreachable", True), ("http", False), ("parse", False), ("auth", False)])
+def test_connect_alcf_validation_errors(isolated_home, monkeypatch, kind, ok):
+    from argopinion.services import connect as svc
+
+    monkeypatch.setattr(svc.secrets, "resolve_token", lambda p: "tok")
+
+    def fail(*args):
+        raise ProviderError(kind, "validation failed")
+
+    monkeypatch.setattr(svc.alcf_provider.AlcfProvider, "validate_key", fail)
+    result = svc.connect_alcf("sophia")
+    assert result.ok is ok
+    assert result.reachable is (False if ok else None)
+    assert (config.load_settings().alcf_clusters == ["sophia"]) is ok
+
+
+@pytest.mark.parametrize("kind,ok", [("unreachable", True), ("http", False), ("auth", False)])
+def test_connect_argo_validation_errors(isolated_home, monkeypatch, kind, ok):
+    from argopinion.services import connect as svc
+
+    def fail(*args):
+        raise ProviderError(kind, "validation failed")
+
+    monkeypatch.setattr(svc.argo_provider.ArgoProvider, "validate_key", fail)
+    result = svc.connect_argo("user")
+    assert result.ok is ok
+    assert result.reachable is (False if ok else None)
+    assert config.load_settings().argo_username == ("user" if ok else None)

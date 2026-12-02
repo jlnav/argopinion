@@ -56,6 +56,8 @@ def _argo_card(settings: config.Settings) -> ui.input:
         async def connect() -> None:
             result_box.clear()
             result = await run.io_bound(connect_argo, username.value or None)
+            if result is None:
+                return
             show_result(result_box, result)
             ui.notify(result.message, type="positive" if result.ok else "negative", multi_line=True)
 
@@ -81,6 +83,8 @@ def _asksage_card() -> ui.input:
             result_box.clear()
             key = key_input.value or ""
             result = await run.io_bound(connect_asksage, key)
+            if result is None:
+                return
             show_result(result_box, result)
             ui.notify(
                 "AskSage key validated and saved." if result.ok else result.message,
@@ -110,6 +114,8 @@ def _alcf_card(settings: config.Settings) -> ui.select:
         async def connect() -> None:
             result_box.clear()
             result = await run.io_bound(connect_alcf, _cluster_arg(cluster.value))
+            if result is None:
+                return
             show_result(result_box, result)
             ui.notify(result.message, type="positive" if result.ok else "negative", multi_line=True)
 
@@ -167,6 +173,8 @@ def _connect_all_card(argo: ui.input, asksage: ui.input, alcf: ui.select) -> Non
                 argo_username=argo.value or None,
                 asksage_key=asksage.value or None,
             )
+            if results is None:
+                return
             with results_box:
                 for name, result in results.items():
                     icon = "check_circle" if result.ok else "error"

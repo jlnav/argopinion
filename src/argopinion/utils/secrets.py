@@ -58,10 +58,12 @@ def _argo_username_from_settings() -> str | None:
         return None
 
 
-def _read_fallback() -> dict[str, str]:
+def _read_fallback(*, strict: bool = False) -> dict[str, str]:
     try:
         path = _fallback_path()
-    except Exception:  # noqa: BLE001
+    except Exception as exc:
+        if strict:
+            raise ValueError("Cannot resolve secrets fallback file path") from exc
         log.warning("Cannot resolve secrets fallback file path; ignoring it")
         return {}
     try:
@@ -69,13 +71,19 @@ def _read_fallback() -> dict[str, str]:
     except FileNotFoundError:
         return {}
     except OSError as exc:
+        if strict:
+            raise ValueError(f"Cannot stat secrets file {path}; credentials may still be present") from exc
         log.warning("Ignoring %s: cannot stat it (%s); credentials in it are NOT available", path, exc)
         return {}
     if not stat.S_ISREG(st.st_mode):
+        if strict:
+            raise ValueError(f"Secrets path {path} is not a regular file")
         log.warning("Ignoring %s: not a regular file; credentials in it are NOT available", path)
         return {}
     mode = stat.S_IMODE(st.st_mode)
     if mode != 0o600:
+        if strict:
+            raise ValueError(f"Secrets file {path} has insecure permissions {mode:04o} (expected 0600)")
         log.warning(
             "Ignoring %s: insecure permissions %04o (expected 0600); credentials in it are NOT available - fix with 'chmod 600 %s' or delete it",
             path, mode, path,
@@ -83,7 +91,9 @@ def _read_fallback() -> dict[str, str]:
         return {}
     try:
         text = path.read_text(encoding="utf-8")
-    except Exception as exc:  # noqa: BLE001 - unreadable file must not look like "no credentials"
+    except Exception as exc:
+        if strict:
+            raise ValueError(f"Cannot read secrets file {path}; credentials may still be present") from exc
         log.warning("Ignoring %s: cannot read it (%s: %s); credentials in it are NOT available", path, type(exc).__name__, exc)
         return {}
     out: dict[str, str] = {}
@@ -103,15 +113,19 @@ def _write_fallback(data: dict[str, str]) -> Path:
         os.chmod(path.parent, 0o700)
     except OSError:
         pass  # best effort; only tightens permissions of the dir holding secrets
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")  # unique name, O_EXCL
+    fd, tmp_path = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")  # unique name, O_EXCL
+    tmp: str | None = tmp_path
+    fd_open = True
     try:
         os.fchmod(fd, 0o600)  # tighten BEFORE writing any secret bytes
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh = os.fdopen(fd, "w", encoding="utf-8")
+        fd_open = False
+        with fh:
             for k, v in sorted(data.items()):
                 fh.write(f"{k}={v}\n")
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        os.replace(tmp_path, path)
         tmp = None  # consumed by os.replace; nothing to clean up
         try:
             dirfd = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
@@ -122,11 +136,9 @@ def _write_fallback(data: dict[str, str]) -> Path:
         except OSError:
             pass  # best-effort directory fsync (not supported on every filesystem)
     except BaseException:
+        if fd_open:
+            os.close(fd)
         if tmp is not None:
-            try:
-                os.close(fd)
-            except OSError:
-                pass  # already closed by the context manager above
             Path(tmp).unlink(missing_ok=True)
         raise
     return path
@@ -205,7 +217,7 @@ def set_key(provider: str, api_key: str) -> None:
     except Exception as exc:
         raise ValueError(f"Cannot resolve fallback secrets path to store {provider!r}: {exc}") from exc
     _check_fallback_secure(fb_path)  # raises before we could drop existing keys
-    data = _read_fallback()
+    data = _read_fallback(strict=True)
     data[provider] = api_key
     path = _write_fallback(data)
     log.warning("Secret for %s stored in plaintext fallback file %s (mode 600)", provider, path)
@@ -223,12 +235,10 @@ def delete_key(provider: str) -> None:
         path = _fallback_path()
     except Exception as exc:
         raise ValueError(f"Cannot resolve fallback secrets path to delete {provider!r}: {exc}") from exc
-    if not path.exists():
-        return
     # File exists: refuse to touch it unless it is a 0600 regular file. It may
     # still hold the key, so silently doing nothing is not acceptable.
     _check_fallback_secure(path)
-    data = _read_fallback()
+    data = _read_fallback(strict=True)
     if provider in data:
         del data[provider]
         _write_fallback(data)
@@ -242,9 +252,9 @@ def resolve_token(provider: Literal["argo", "asksage", "alcf"]) -> str | None:
         return get_key("asksage")
     if provider == "alcf":
         try:
-            from alcf_tokens.auth import get_access_token
+            from alcf_tokens.auth import ServiceName, get_access_token
 
-            token = get_access_token("inference")
+            token = get_access_token(ServiceName.inference)
             if token:
                 return str(token)
         except Exception:  # noqa: BLE001, S110 - alcf_tokens optional / not authenticated

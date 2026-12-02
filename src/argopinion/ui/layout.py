@@ -43,7 +43,7 @@ def _status_dot(status) -> None:
 
 
 @contextmanager
-def frame(title: str, *, active: str = "") -> Iterator[None]:
+def frame(title: str, *, active: str = "") -> Iterator[ui.column]:
     """Yield a page body wrapped in shared header/nav/footer."""
     ui.dark_mode(value=None)
     ui.page_title(f"{title} · argopinion")
@@ -59,7 +59,10 @@ def frame(title: str, *, active: str = "") -> Iterator[None]:
             async def refresh() -> None:
                 button.props("loading")
                 try:
-                    _, diff = await run.io_bound(discovery.refresh_all, force=True)
+                    result = await run.io_bound(discovery.refresh_all, force=True)
+                    if result is None:
+                        return
+                    _, diff = result
                     parts = []
                     if diff.added:
                         parts.append(f"{len(diff.added)} added")
