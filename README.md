@@ -195,11 +195,3 @@ argopinion recommend chat "best ALCF model for code review?"
 | Don’t want to compare manually | **Add Best** + **Recommend wizard/chat/cost calculator** |
 
 ---
-
-Questions / assumptions to confirm with you:
-1. Should `Sync All` be opt-in per harness (current: checkboxes) or truly all by default?
-- Answer: opt-in per harness with checkboxes
-2. Which ALCF clusters/backends should be first-class in the picker?
-- Sophia, Metis, Minerva, and Tara. So all of them. I can provide backend URLs.
-3. Do you want `argopinion` to auto-start the proxy on login, or only on explicit Apply/proxy toggle?
-- Only on explicit apply/proxy toggle.
