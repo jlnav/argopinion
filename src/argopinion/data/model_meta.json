@@ -1626,10 +1626,13 @@
       "price_in": null,
       "price_out": null,
       "context_length": 1048576,
-      "backends": ["alcf"],
+      "backends": [
+        "alcf"
+      ],
       "recommended": true,
       "priority": 2,
-      "score": null
+      "score": null,
+      "released": null
     }
   }
 }

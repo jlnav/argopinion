@@ -88,16 +88,23 @@ def _backend_models(catalog: Catalog, backend: str, cluster: str | None) -> list
 def offered_models(models: list, harness: str, *, show_all: bool, keep: str | None = None) -> list:
     """Models worth offering for a harness.
 
-    Default = recommended AND tool-capable (the same set `models list` and sync use);
-    Claude Code additionally needs the Anthropic messages API. ``keep`` (the harness's
-    current model) is always included so the picker can show what is configured today.
+    Default = (recommended OR uncurated new arrival) AND tool-capable — the same
+    set `models list` and `overview` now show, plus the picker's secondary group.
+    New arrivals (``recommended is None``) never become part of a harness's
+    auto-sync (``is_syncable_model``) and are not eligible for default
+    preselection; they only appear as a secondary, user-visible choice.
+    Claude Code additionally needs the Anthropic messages API. ``keep`` (the
+    harness's current model) is always included so the picker can show what is
+    configured today.
     """
     def ok(m: Any) -> bool:
         if show_all:
             return True
-        if not (m.recommended and m.supports_tools):
-            return False
-        return harness != "claude-code" or _is_anthropic_ok(m)
+        if m.recommended and m.supports_tools:
+            return harness != "claude-code" or _is_anthropic_ok(m)
+        if m.recommended is None and m.supports_tools:
+            return harness != "claude-code" or _is_anthropic_ok(m)
+        return False
 
     return [m for m in models if ok(m) or (keep is not None and m.id == keep)]
 
@@ -107,15 +114,29 @@ def _sort_models(models: list, harness: str) -> list:
         v = getattr(m, "priority", None)
         return (v is None, v if v is not None else 0)
 
+    def _rec_rank(m: Any) -> int:
+        if m.recommended is True:
+            return 0
+        if m.recommended is None:
+            return 1
+        return 2
+
     if harness == "claude-code":
-        return sorted(models, key=lambda m: (not _is_anthropic_ok(m), not m.recommended, not m.supports_tools, _prio(m), m.id))
-    return sorted(models, key=lambda m: (not m.recommended, not m.supports_tools, _prio(m), m.id))
+        return sorted(models, key=lambda m: (not _is_anthropic_ok(m), _rec_rank(m), not m.supports_tools, _prio(m), m.id))
+    return sorted(models, key=lambda m: (_rec_rank(m), not m.supports_tools, _prio(m), m.id))
 
 
 def _model_label(model: Any, harness: str) -> str:
-    star = "★ " if model.recommended else ""
+    if model.recommended is True:
+        prefix = "★ "
+    elif model.recommended is None:
+        prefix = "🆕 "
+    else:
+        prefix = ""
     tools = "tools" if model.supports_tools else "no tools"
-    label = f"{star}{model.id} · {tools}"
+    label = f"{prefix}{model.id} · {tools}"
+    if model.recommended is None:
+        label += " · new arrival"
     if harness == "claude-code" and not _is_anthropic_ok(model):
         label += " · ⚠ no Anthropic API"
     return label
@@ -292,8 +313,8 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
                 "text-sm text-orange-9"
             )
         ui.label(
-            "Showing recommended, tool-capable models (Claude Code: also Anthropic-API compatible). "
-            "★ recommended · ⚠ = no Anthropic API (Claude Code cannot use it)"
+            "Showing recommended + new arrivals (Claude Code: also Anthropic-API compatible). "
+            "★ recommended · 🆕 new arrival · ⚠ = no Anthropic API · toggle below to show deprecated"
         ).classes("text-xs text-grey-6")
 
         def current_cluster() -> str | None:

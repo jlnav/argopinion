@@ -82,6 +82,16 @@ def sort_models(models: list[ModelInfo], sort: str) -> list[ModelInfo]:
     return sorted(models, key=key)
 
 
+def is_new_arrival(model: ModelInfo) -> bool:
+    """Uncurated models (never appearing in model_meta.json) surface as 'new arrivals'.
+
+    Bundled curation is tri-state: True=explicitly recommended, False=explicitly deprecated,
+    None=never curated. Only the last bucket is treated as a new arrival so deprecated
+    models stay hidden until the user opts into 'Show all'.
+    """
+    return model.recommended is None
+
+
 # ----------------------------------------------------------------- filtering
 
 def matches_query(model: ModelInfo, query: str) -> bool:
@@ -107,14 +117,15 @@ def filter_models(
 ) -> list[ModelInfo]:
     """Apply the Models-page filters.
 
-    Defaults mirror the CLI (``argopinion models list``): only recommended,
-    tools-capable models are shown. ``show_all`` lifts the recommendation
-    requirement, ``include_non_tools`` lifts the tool-capability requirement,
-    ``free_only`` restricts to free-tier models.
+    Defaults mirror the CLI (``argopinion models list``): recommended and
+    uncurated 'new arrival' (``recommended is None``) models that are
+    tools-capable are shown. Explicitly deprecated (``recommended is False``)
+    stays hidden until ``show_all``. ``include_non_tools`` lifts the
+    tool-capability requirement, ``free_only`` restricts to free-tier models.
     """
     items = list(models)
     if not show_all:
-        items = [m for m in items if m.recommended]
+        items = [m for m in items if m.recommended or is_new_arrival(m)]
     if not include_non_tools:
         items = [m for m in items if m.supports_tools]
     if free_only:
@@ -131,6 +142,8 @@ def filter_models(
 def capability_badges(model: ModelInfo) -> list[tuple[str, str]]:
     """[(glyph, tooltip)] for the capabilities cell."""
     badges: list[tuple[str, str]] = []
+    if model.recommended is None:
+        badges.append(("🆕", "New arrival — not yet curated (update model_meta.json to recommend or deprecate)"))
     if model.supports_tools:
         badges.append(("🛠", "Tools: supports tool/function calling"))
     if model.supports_vision:
@@ -138,6 +151,12 @@ def capability_badges(model: ModelInfo) -> list[tuple[str, str]]:
     if model.is_free:
         badges.append(("💰", "Free tier"))
     return badges
+
+
+def is_new_badge(model: ModelInfo) -> tuple[str, str] | None:
+    if model.recommended is None:
+        return ("🆕", "New arrival — not yet curated")
+    return None
 
 
 def capability_text(model: ModelInfo) -> str:
@@ -184,8 +203,8 @@ def table_row(model: ModelInfo) -> dict[str, str]:
         "price_in": price_text(model.price_input_per_mtok, is_free=model.is_free),
         "price_out": price_text(model.price_output_per_mtok, is_free=model.is_free),
         "score": score_text(model),
-        "rec": "★" if model.recommended else "",
-        "rec_title": "Recommended pick" if model.recommended else "Not recommended",
+        "rec": "★" if model.recommended else ("🆕" if model.recommended is None else ""),
+        "rec_title": "Recommended pick" if model.recommended else ("New arrival — not yet curated" if model.recommended is None else "Not recommended"),
     }
 
 
@@ -209,7 +228,7 @@ def compare_rows(models: list[ModelInfo]) -> list[tuple[str, list[str]]]:
         ("BenchLM score", col(score_text)),
         ("Tools", col(lambda m: yes_no(m.supports_tools))),
         ("Vision", col(lambda m: yes_no(m.supports_vision))),
-        ("Recommended", col(lambda m: "★ yes" if m.recommended else "no")),
+        ("Recommended", col(lambda m: "★ yes" if m.recommended else ("🆕 new" if m.recommended is None else "no"))),
     ]
 
 
@@ -238,7 +257,7 @@ def detail_fields(model: ModelInfo) -> list[tuple[str, str]]:
         ("Price out / 1M tok", price_text(model.price_output_per_mtok, is_free=model.is_free)),
         ("Free tier", yes_no(model.is_free)),
         ("BenchLM score", score_text(model)),
-        ("Recommended", "★ yes" if model.recommended else "no"),
+        ("Recommended", "★ yes" if model.recommended else ("🆕 new — not yet curated" if model.recommended is None else "no")),
     ]
 
 

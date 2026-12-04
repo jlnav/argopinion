@@ -487,7 +487,7 @@ def models_list(sort: str, free_only: bool, backend: str | None, show_all: bool,
     catalog = _catalog(refresh)
     items = catalog.all_models()
     if not show_all:
-        items = [m for m in items if m.recommended]
+        items = [m for m in items if m.recommended or m.recommended is None]
     if not include_non_tools:
         items = [m for m in items if m.supports_tools]
     if free_only:

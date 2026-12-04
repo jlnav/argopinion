@@ -208,8 +208,9 @@ def _render_browser(
             compare_btn = ui.button(f"Compare (0/{MAX_COMPARE})", icon="compare_arrows").props("unelevated")
 
     ui.label(
-        "★ recommended · 🛠 tools · 👁 vision · 💰 free · BenchLM score = BenchLM.ai index (CC BY-NC 4.0, benchlm.ai) · "
-        "prices in USD per 1M tokens · click a row for full details"
+        "★ recommended · 🆕 new arrival (not yet curated) · 🛠 tools · 👁 vision · 💰 free · "
+        "BenchLM score = BenchLM.ai index (CC BY-NC 4.0, benchlm.ai) · "
+        "prices in USD per 1M tokens · click a row for details & curation"
     ).classes("text-xs text-grey-6")
 
     def apply_filters() -> None:
@@ -274,7 +275,7 @@ def _render_browser(
         row = event.args if isinstance(event.args, dict) else {}
         model = state["by_key"].get(row.get("key", ""))
         if model is not None:
-            _open_detail(model, detail_body, detail_dialog)
+            _open_detail(model, detail_body, detail_dialog, on_curated_change=apply_filters)
 
     def _open_compare() -> None:
         picked = list(state["selected"].values())[:MAX_COMPARE]
@@ -338,16 +339,51 @@ def _build_detail_dialog():
     return dialog, body
 
 
-def _open_detail(model: Any, detail_body: ui.column, dialog: ui.dialog) -> None:
+def _open_detail(
+    model: Any,
+    detail_body: ui.column,
+    dialog: ui.dialog,
+    *,
+    on_curated_change: Any | None = None,
+) -> None:
     detail_body.clear()
     with detail_body:
         with ui.row().classes("w-full items-start justify-between gap-4"):
             with ui.column().classes("gap-1"):
                 ui.label(model.display_name or model.id).classes("text-lg font-semibold")
                 ui.label(catalog_model_label(model)).classes("text-sm text-grey-7 font-mono")
-                if model.recommended:
+                if model.recommended is True:
                     ui.badge("★ Recommended", color="amber").props("outline")
+                elif model.recommended is None:
+                    ui.badge("🆕 New arrival — not yet curated", color="blue").props("outline")
+                else:
+                    ui.badge("Not recommended", color="grey").props("outline")
             ui.button(icon="close", on_click=dialog.close).props("flat round dense")
+
+        def _do_toggle(target: bool) -> None:
+            try:
+                from ...data.meta import set_curated_flag
+
+                set_curated_flag(model.id, "recommended", target)
+                model.recommended = target
+                verb = "Recommended" if target else "Marked as not recommended"
+                ui.notify(f"{verb}: {model.id} → model_meta.json updated. Refresh to re-sort.", type="positive")
+                dialog.close()
+                if on_curated_change:
+                    try:
+                        on_curated_change()
+                    except Exception:  # noqa: BLE001, S110
+                        pass
+            except Exception as exc:  # noqa: BLE001
+                ui.notify(f"Could not update curation: {exc}", type="negative", multi_line=True)
+
+        with ui.row().classes("w-full gap-2"):
+            if model.recommended is not True:
+                ui.button("★ Recommend", icon="star", on_click=lambda: _do_toggle(True)).props("unelevated color=amber")
+                ui.label("Adds/updates model_meta.json and surfaces it in default views + harness sync.").classes("text-xs text-grey-6 self-center")
+            else:
+                ui.button("Remove recommendation", icon="block", on_click=lambda: _do_toggle(False)).props("outline color=grey")
+                ui.label("Sets recommended=false — hides from default views until Show all.").classes("text-xs text-grey-6 self-center")
 
         with ui.grid(columns=3).classes("w-full gap-x-6 gap-y-3"):
             for label, value in model_card.detail_fields(model):

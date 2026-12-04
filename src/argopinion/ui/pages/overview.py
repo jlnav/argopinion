@@ -83,9 +83,11 @@ def _whats_new(catalog: Catalog) -> None:
             totals[backend_of(model)] = totals.get(backend_of(model), 0) + 1
         for model in shown:
             picks[backend_of(model)] = picks.get(backend_of(model), 0) + 1
+        new_count = sum(1 for m in shown if m.recommended is None)
+        rec_count = len(shown) - new_count
+        detail = f"{len(shown)} shown (★ {rec_count} recommended + 🆕 {new_count} new) out of {len(models)} saved" if new_count else f"{len(shown)} recommended models out of {len(models)} saved"
         ui.label(
-            f"{len(shown)} recommended models out of {len(models)} saved "
-            f"across {len(catalog.providers)} providers; last refresh {format_refresh(catalog.refreshed_at)}."
+            f"{detail} across {len(catalog.providers)} providers; last refresh {format_refresh(catalog.refreshed_at)}."
         ).classes("text-sm")
         with ui.row().classes("gap-6"):
             for backend in sorted(totals):

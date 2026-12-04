@@ -180,3 +180,55 @@ def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
         if priority is not _UNSET:
             m.priority = priority
     return models
+
+
+def _meta_file_path() -> Any:
+    from pathlib import Path
+
+    return Path(__file__).with_name("model_meta.json")
+
+
+def set_curated_flag(model_id: str, field: str, value: Any) -> Any:
+    """Update one curated field for *model_id* in the bundled model_meta.json.
+
+    The file is read, patched, and atomically rewritten.  ``field`` must be one
+    of ``_META_FIELDS``.  For a new key the minimal entry (display_name +
+    backends) is synthesised from the live catalog when possible; otherwise a
+    bare entry is created.  Returns the path written.
+    """
+    if field not in _META_FIELDS:
+        raise ValueError(f"Unknown curated field {field!r}; expected one of {sorted(_META_FIELDS)}")
+    path = _meta_file_path()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    models = data.get("models")
+    if not isinstance(models, dict):
+        models = {}
+        data["models"] = models
+    entry = models.get(model_id)
+    if not isinstance(entry, dict):
+        entry = {}
+        models[model_id] = entry
+        try:
+            from ..services.discovery import find_model, get_cached_catalog
+
+            cat = get_cached_catalog()
+            hit = find_model(cat, model_id)
+            if hit is not None:
+                backend = _backend_of(hit.provider)
+                if backend:
+                    entry.setdefault("backends", [backend])
+                if hit.display_name and "display_name" not in entry:
+                    entry["display_name"] = hit.display_name
+                if hit.context_length and "context_length" not in entry:
+                    entry["context_length"] = hit.context_length
+        except Exception:  # noqa: BLE001, S110
+            pass
+        entry.setdefault("backends", [])
+        entry.setdefault("display_name", model_id)
+        for req in ("released", "price_in", "price_out", "score", "context_length", "recommended"):
+            entry.setdefault(req, None)
+    entry[field] = value
+    entry.setdefault("backends", [])
+    entry.setdefault("released", None)
+    path.write_text(json.dumps(data, indent=2, sort_keys=False) + "\n", encoding="utf-8")
+    return path

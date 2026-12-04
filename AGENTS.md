@@ -90,4 +90,4 @@ pixi run -e dev argopinion start     # dashboard http://127.0.0.1:7777 (Recommen
 - Ruff line length 110, py311 target (`pyproject.toml`). Commit messages are sparse; don't force-push or commit unless asked.
 - `ALCF_CLUSTERS` is the cluster SSoT — keep in sync with docs tables and `model_meta.json` backends.
 - Keep managed/unmanaged boundary strict — if it's not an `Endpoint.opencode_id`, don't write it.
-- Prefer editing curated `model_meta.json` over code hacks for "recommended" changes — `priority` follows the same principle for picker order.
+- Curated state lives in `model_meta.json`: update `recommended` / `priority` there (via UI or direct edit) — no code change needed; changes take effect on next catalog load via `merge_meta`.
