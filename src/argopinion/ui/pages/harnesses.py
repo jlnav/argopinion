@@ -172,13 +172,19 @@ def _warning_lines(container, warnings: list[str], removed: list[str]) -> None:
             ui.label(f"⚠ {model_id} is no longer offered by its backend — not removed (enable “prune models no longer offered” to remove it)").classes("text-xs text-orange-9")
 
 
+def _note_lines(container, notes: list[str]) -> None:
+    for note in notes or []:
+        with container:
+            ui.label(f"ℹ {note}").classes("text-xs text-blue-grey-8")
+
+
 def _plan_summary_line(item) -> str:
     if item.error:
         return "error"
     if item.skipped:
-        return "skipped"
+        return "skipped — nothing to add" if getattr(item, "notes", None) else "skipped"
     if not item.diff:
-        return "up to date"
+        return "nothing to add" if getattr(item, "notes", None) else "up to date"
     changed = _changed_line_count(item.diff)
     return f"{changed} changed line{'s' if changed != 1 else ''}"
 
@@ -300,7 +306,7 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
         show_all_sw = ui.switch("Show non-recommended / incompatible models", value=False)
 
         alcf_hint = ui.label(
-            "ALCF is not authenticated on this machine — run `alcf-tokens login` in a terminal "
+            "ALCF is not authenticated on this machine — run `alcf-tokens login inference` in a terminal "
             "(then `alcf-tokens test-token inference` to verify), then reload this page. "
             "Applying a config now would produce a harness that fails at call time."
         ).classes("text-xs text-amber-9 bg-amber-1 px-3 py-2 rounded border border-amber-4 w-full")
@@ -409,14 +415,19 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
                     ui.label(item.error).classes("text-xs text-red-7 whitespace-pre-wrap font-mono")
                 elif item.skipped:
                     ui.label(item.skipped).classes("text-sm text-grey-8")
+                    _note_lines(ui.column().classes("w-full gap-1"), item.notes)
                 elif item.diff:
                     _diff_block(item.diff)
                     warn_box = ui.column().classes("w-full gap-1")
                     _warning_lines(warn_box, item.warnings, item.removed)
+                    _note_lines(warn_box, item.notes)
                 else:
-                    ui.label("Already up to date — nothing would change.").classes("text-sm text-green-8")
+                    ui.label(
+                        "Nothing would change." if item.notes else "Already up to date — nothing would change."
+                    ).classes("text-sm text-green-8")
                     warn_box = ui.column().classes("w-full gap-1")
                     _warning_lines(warn_box, item.warnings, item.removed)
+                    _note_lines(warn_box, item.notes)
                 with ui.row().classes("w-full justify-end"):
                     ui.button("Close", on_click=dialog.close).props("flat")
             dialog.open()
@@ -679,14 +690,17 @@ def _sync_center_section(refresh_holder: dict) -> None:
                         ui.label(item.error).classes("text-xs text-red-7 whitespace-pre-wrap font-mono")
                     elif item.skipped:
                         ui.label(item.skipped).classes("text-xs text-grey-8")
+                        _note_lines(ui.column().classes("w-full gap-1"), item.notes)
                     elif item.diff:
                         _diff_block(item.diff)
                         warn_box = ui.column().classes("w-full gap-1")
                         _warning_lines(warn_box, item.warnings, item.removed)
+                        _note_lines(warn_box, item.notes)
                     else:
-                        ui.label("✓ up to date").classes("text-sm text-green-8")
+                        ui.label("✓ nothing to add" if item.notes else "✓ up to date").classes("text-sm text-green-8")
                         warn_box = ui.column().classes("w-full gap-1")
                         _warning_lines(warn_box, item.warnings, item.removed)
+                        _note_lines(warn_box, item.notes)
             with ui.row().classes("w-full justify-end"):
                 ui.button("Close", on_click=dialog.close).props("flat")
         dialog.open()
@@ -742,6 +756,7 @@ def _sync_center_section(refresh_holder: dict) -> None:
                             )
                         elif item.skipped:
                             ui.label(f"– {item.name}: {item.skipped}").classes("text-xs text-grey-7")
+                            _note_lines(ui.column().classes("w-full gap-1"), item.notes)
                         elif item.diff:
                             with ui.expansion(
                                 f"{item.name} — {_plan_summary_line(item)}", icon="sync"
@@ -749,10 +764,14 @@ def _sync_center_section(refresh_holder: dict) -> None:
                                 _diff_block(item.diff)
                             warn_box = ui.column().classes("w-full gap-1")
                             _warning_lines(warn_box, item.warnings, item.removed)
+                            _note_lines(warn_box, item.notes)
                         else:
-                            ui.label(f"✓ {item.name}: up to date").classes("text-xs text-green-8")
+                            ui.label(
+                                f"✓ {item.name}: {'nothing to add' if item.notes else 'up to date'}"
+                            ).classes("text-xs text-green-8")
                             warn_box = ui.column().classes("w-full gap-1")
                             _warning_lines(warn_box, item.warnings, item.removed)
+                            _note_lines(warn_box, item.notes)
 
             prune_cb.on_value_change(lambda _e: refresh_preview())
             prune_nr_cb.on_value_change(lambda _e: refresh_preview())

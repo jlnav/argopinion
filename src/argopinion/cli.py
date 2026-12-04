@@ -257,7 +257,7 @@ def _do_connect_alcf(cluster: str | None) -> bool:
         click.echo(
             "✗ alcf: no ALCF inference token found.\n"
             "  Install the helper:  pip install alcf-tokens\n"
-            "  Then log in:        alcf-tokens login   (verify with `alcf-tokens test-token inference`)",
+            "  Then log in:        alcf-tokens login inference   (verify with `alcf-tokens test-token inference`)",
             err=True,
         )
         return False
@@ -268,7 +268,7 @@ def _do_connect_alcf(cluster: str | None) -> bool:
         ok = None
         click.echo(f"⚠ alcf: could not reach ALCF ({_short(str(e))}); saving clusters anyway.", err=True)
     if ok is False:
-        click.echo("✗ alcf: token rejected (run `alcf-tokens login`)", err=True)
+        click.echo("✗ alcf: token rejected (run `alcf-tokens login inference`)", err=True)
         return False
     # The token itself is never stored — alcf_tokens manages refresh.
     settings = config.load_settings()
@@ -590,11 +590,17 @@ def _print_plan(plan: propagate.PropagationPlan) -> None:
             continue
         if item.skipped:
             click.echo(f"- {item.name}: {item.skipped}")
+            for note in item.notes:
+                click.echo(f"  ℹ {note}")
             continue
         if item.diff:
             click.echo(item.diff.rstrip("\n"))
+        elif item.notes:
+            click.echo(f"✓ {item.name}: nothing to add")
         else:
             click.echo(f"✓ {item.name}: up to date")
+        for note in item.notes:
+            click.echo(f"  ℹ {note}")
         for mid in item.removed:
             click.echo(f"  ⚠ {item.name}: {mid} is outside the sync set (use --prune for missing models or --prune-nonrecommended for non-recommended/non-tool models)")
         for w in item.warnings:
@@ -671,7 +677,10 @@ def harnesses_sync(dry_run: bool, run_test: bool, prune: bool, prune_nonrecommen
     if any(item.error for item in plan.items):
         raise click.exceptions.Exit(1)
     if not plan.has_changes:
-        click.echo("Everything up to date.")
+        if any(item.notes for item in plan.items):
+            click.echo("Nothing written — see ℹ notes above for why.")
+        else:
+            click.echo("Everything up to date.")
         return
     if dry_run:
         click.echo("(dry run — nothing written)")

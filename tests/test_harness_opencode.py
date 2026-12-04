@@ -65,7 +65,10 @@ def test_sync_adds_preserves_and_reports(cfg):
     assert prov["openrouter"] == original["providers"]["openrouter"]
     assert h.last_removed == ["argo/gpt-old"]
     assert h.removed_models(_catalog()) == ["argo/gpt-old"]
-    assert "alcf-inference-tara" not in prov
+    tara = prov["alcf-inference-tara"]
+    assert set(tara["models"]) == {"tara-model"}
+    assert tara["settings"]["apiKey"].startswith("{env:")
+    assert "model" not in out or out["model"] == original.get("model")
     # already synced -> no-op
     assert OpenCodeHarness().sync(None, _catalog()).updated is False
 
@@ -170,8 +173,22 @@ def test_invalid_json_names_path(cfg):
 
 def test_empty_config_treated_as_empty(cfg):
     cfg.write_text("  \n", encoding="utf-8")
-    assert OpenCodeHarness().render(None, _catalog()) == {}
+    out = OpenCodeHarness().render(None, _catalog())
+    assert "model" not in out
+    assert set(out["provider"]["alcf-inference-sophia"]["models"]) == {
+        "meta-llama/Llama-3.3-70B-Instruct", "Qwen/Qwen3-32B"}
+    assert OpenCodeHarness().sync(None, _catalog()).updated is True
     assert OpenCodeHarness().sync(None, _catalog()).updated is False
+
+
+def test_first_sync_populates_alcf_without_existing_blocks(cfg):
+    cfg.write_text('{"provider": {"openrouter": {"models": {}}}}', encoding="utf-8")
+    h = OpenCodeHarness()
+    assert h.sync(None, _catalog()).updated
+    out = load_jsonc(cfg)
+    assert out["provider"]["openrouter"] == {"models": {}}
+    assert set(out["provider"]["alcf-inference-tara"]["models"]) == {"tara-model"}
+    assert "model" not in out
 
 
 @pytest.mark.parametrize("key", ["providers", "provider"])

@@ -11,7 +11,7 @@ only when something actually changes. ``providers`` holds the provider map; the
 top-level ``$schema`` is preserved when present.
 
 - ``render(None)`` (sync): add recommended, tool-capable catalog models missing
-  from managed provider blocks that already exist; existing entries untouched;
+  from managed provider blocks (created if the backend has syncable models); existing entries untouched;
   models no longer in catalog are recorded in ``last_removed`` and deleted with
   ``prune=True``; managed entries not sync-eligible are deleted with
   ``prune_nonrecommended=True``.
@@ -35,6 +35,9 @@ from typing import TYPE_CHECKING, Any
 from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
 from ..utils.fs import loads_jsonc
 from .base import (
+    NOTE_NO_MODELS,
+    NOTE_NO_SYNCABLE,
+    NOTE_NO_USERNAME,
     HarnessStatus,
     IncompatibleSelection,
     JsonHarnessBase,
@@ -159,6 +162,7 @@ class PiHarness(JsonHarnessBase):
         self.force = force
         self.prune_nonrecommended = prune_nonrecommended
         self.last_removed: list[str] = []
+        self.last_notes: list[tuple[str, str | None, str]] = []
 
     @property
     def config_path(self) -> Path:
@@ -261,17 +265,25 @@ class PiHarness(JsonHarnessBase):
             providers = {}
         models = catalog.all_models()
         self.last_removed = []
+        self.last_notes = []
 
         if sel is None:
-            if "providers" not in data:
-                return data
             for ep in ENDPOINTS.values():
-                block = providers.get(ep.opencode_id)
-                if not isinstance(block, dict):
-                    continue
                 matching = [m for m in models if _belongs(m, ep)]
                 if not matching:
+                    self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_MODELS))
                     continue
+                block = providers.get(ep.opencode_id)
+                if not isinstance(block, dict):
+                    if not any(is_syncable_model(m) for m in matching):
+                        self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_SYNCABLE))
+                        continue
+                    try:
+                        block = self._new_provider_block(ep)
+                    except IncompatibleSelection:
+                        self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_USERNAME))
+                        continue
+                    providers[ep.opencode_id] = block
                 cat = {m.id: m for m in matching}
                 syncable = {m.id for m in matching if is_syncable_model(m)}
                 existing = block.get("models")
@@ -296,7 +308,8 @@ class PiHarness(JsonHarnessBase):
                         self.last_removed.append(f"{ep.opencode_id}/{mid}")
                         existing.remove(entry)
                 # preserve block even if empty
-            data["providers"] = providers
+            if providers or "providers" in data:
+                data["providers"] = providers
             return data
 
         # swap

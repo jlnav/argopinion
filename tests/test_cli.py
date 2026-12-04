@@ -153,7 +153,7 @@ def test_connect_alcf_without_token(runner, monkeypatch):
     monkeypatch.setattr(cli_mod.secrets, "resolve_token", lambda p: None)
     res = runner.invoke(cli, ["connect", "alcf"])
     assert res.exit_code == 1
-    assert "alcf-tokens login" in res.output
+    assert "alcf-tokens login inference" in res.output
 
 
 def test_swap_alcf_requires_cluster(runner):
@@ -189,7 +189,8 @@ def test_swap_incompatible_exits_1(runner, cached):
     assert not (Path.home() / ".claude" / "settings.json").exists()
 
 
-def test_sync_dry_run_and_up_to_date(runner, cached):
+def test_sync_dry_run_and_up_to_date(runner, cached, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda *_a, **_k: None)  # only what we create counts as installed
     res = runner.invoke(cli, ["harnesses", "sync", "--dry-run"])
     assert "No enabled harnesses" in res.output
     (Path.home() / ".claude").mkdir()  # makes claude-code "installed" regardless of the host

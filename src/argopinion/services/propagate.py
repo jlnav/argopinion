@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from .. import harnesses as harness_registry
-from ..harnesses.base import Selection, SyncResult
+from ..harnesses.base import NOTE_NO_MODELS, Selection, SyncResult, format_sync_notes
 from ..utils.fs import backup_file
 
 if TYPE_CHECKING:
@@ -56,6 +56,7 @@ class HarnessPlan:
     diff: str = ""
     removed: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # why parts of a sync wrote nothing (per backend)
     error: str | None = None
     skipped: str | None = None  # reason this item is a no-op (e.g. sync with no config file)
     source_hashes: dict[str, str] = field(default_factory=dict)  # path -> content hash at preview time
@@ -152,10 +153,22 @@ def build_plan(
         try:
             if sel is None:
                 missing = [p for p in item.adapter.config_paths if not Path(p).exists()]
-                if missing and len(missing) == len(item.adapter.config_paths):
-                    item.skipped = f"no config at {missing[0]}; nothing to sync (use swap to create one)"
+                # A fresh install: sync may create the file, but only if it has
+                # something to put in it (claude-code sync never does).
+                if (
+                    missing
+                    and len(missing) == len(item.adapter.config_paths)
+                    and not item.adapter.render(None, catalog)
+                ):
+                    item.skipped = f"no config at {missing[0]} and nothing to add"
+                    item.notes = format_sync_notes(list(getattr(item.adapter, "last_notes", []) or []))
                     continue
             item.diff = item.adapter.preview(sel, catalog)
+            if sel is None:
+                notes = list(getattr(item.adapter, "last_notes", []) or [])
+                if item.diff:  # something is being written: "not connected" is noise, keep actionable notes
+                    notes = [n for n in notes if n[2] != NOTE_NO_MODELS]
+                item.notes = format_sync_notes(notes)
             if sel is None and hasattr(item.adapter, "removed_models"):
                 item.removed = list(item.adapter.removed_models(catalog))
             if hasattr(item.adapter, "check_warnings"):

@@ -1,10 +1,10 @@
 # argopinion
 
-> **Status:** CLI slice implemented (`connect`, `status`, `models`, `harnesses` for Claude Code + opencode + maki). The LiteLLM proxy, `recommend`, and `doctor` are **not implemented yet (stubs)** — running them prints "not implemented yet" and exits 2. The NiceGUI dashboard launches via `argopinion` / `argopinion start` (Recommend tab still a stub) — see `PROGRESS.md`. The rest of this README is the design spec.
+> **Status:** Working today: `connect`, `status`, `models`, `secret get`, and `harnesses` for **Claude Code, opencode, maki, and pi**. The NiceGUI dashboard launches via `argopinion` / `argopinion start`. **Not implemented yet (stubs):** `recommend`, `doctor`, and the LiteLLM `proxy`. They print "not implemented yet" and exit 2. Sections marked **Planned** are design spec, not current behavior. See `PROGRESS.md` for slice status.
 
 An ANL AI/model guide and utility.
 
-Combines information, recommendations, and updates for ANL AI models from multiple backends — **Argo, AskSage, and ALCF** — into one unified interface.
+Combines information, recommendations, and updates for ANL AI models from multiple backends — **Argo, AskSage, and ALCF** (clusters `sophia`, `metis`, `minerva`, `tara`) — into one unified interface.
 
 > **Goal:** Beginners can connect and use ANL models without knowing which backend to use. Power users can swap backends, sync harnesses, and optimize cost/performance in one click.
 
@@ -12,152 +12,172 @@ Combines information, recommendations, and updates for ANL AI models from multip
 
 ```bash
 git clone https://github.com/jlnav/argopinion && cd argopinion
-pip install -e .
+pip install -e .            # or, for development: pixi install -e dev
 ```
 
-Requires Python >= 3.11. Installing the package provides two equivalent entry points: `argopinion` and the short alias `ao` (e.g. `ao status` ≡ `argopinion status`).
+Requires Python >= 3.11. Installing the package provides two equivalent entry points: `argopinion` and the short alias `ao` (e.g. `ao status` ≡ `argopinion status`). It also installs `alcf-tokens`, which handles ALCF login.
 
-## Quick Start
+## Quick Start: first run
 
 ```bash
-argopinion status       # CLI health-check of all backends + harnesses
-argopinion models list  # recommended, tools-capable models across connected backends
-argopinion              # launch the NiceGUI dashboard (Recommend tab is still a stub)
-argopinion doctor       # diagnose auth / proxy / settings.json issues — NOT implemented yet (stub)
+# 1. Connect the backends you have access to
+argopinion connect argo                 # asks for your ANL username
+argopinion connect asksage              # asks for an AskSage API key
+alcf-tokens login inference             # ALCF: Globus login in your browser (once per token lifetime)
+argopinion connect alcf                 # all clusters; or --cluster sophia|metis|minerva|tara
+
+# 2. Check what you can use
+argopinion status                       # one line per backend: reachable? authenticated? models?
+argopinion models list --refresh        # recommended (★) and new (🆕) tool-capable models
+
+# 3. Put those models into your coding tools
+argopinion harnesses scan               # find installed harnesses, choose which to manage
+argopinion harnesses sync               # preview diff → confirm → write (with backups)
+argopinion harnesses swap --harness opencode --backend alcf --cluster minerva --model muse-spark-bf16
 ```
 
-> **Not implemented yet (stubs):** `argopinion doctor`, `argopinion recommend`, and `argopinion proxy` exist as CLI commands but raise a friendly "not implemented yet" (exit code 2). The CLI commands above them are what works today. The dashboard itself launches via `argopinion` / `argopinion start`; its Recommend tab is still a stub.
+Or run `argopinion` (no arguments) to do the same in the dashboard at `http://127.0.0.1:7777`: **Connect → Models → Harnesses (Sync All / Default Model Switcher)**.
+
+> **Credentials at runtime.** argopinion never writes secrets into harness configs.
 >
-> First launch walks you through **Connect → Pick → Sync** in < 60s.
+> - **opencode** and **maki** reference environment variables: `ALCF_INFERENCE_API_KEY` for ALCF and `ASKSAGE_API_KEY` for AskSage. Set them in the shell that launches the tool, e.g. `export ALCF_INFERENCE_API_KEY="$(argopinion secret get alcf)"`. ALCF tokens are short-lived, so re-export after logging in again.
+> - **Claude Code** (`apiKeyHelper`) and **pi** (`!argopinion secret get …`) call argopinion themselves and always get a fresh credential.
+> - Argo's "key" is your ANL username, not a secret.
 
 ---
 
 ## Usage — Dashboard
 
-> The NiceGUI dashboard launches via `argopinion` / `argopinion start` and opens `http://localhost:7777`. Tabs: Overview, Connect, Models, Harnesses, Recommend. The **Recommend** tab is still a stub ("not implemented yet"); the **CLI mirror** blocks under each tab are the headless interface.
-
-The dashboard opens with 5 tabs. Each is a 1-click solution to a user story.
+The dashboard has five tabs: Overview, Connect, Models, Harnesses, Recommend (stub). The **CLI mirror** block under each section is the headless equivalent.
 
 ### 1. Connect — One place for all backends
 
-Solves: *“It’s hard to connect to non-Argo free sources and know which account to use.”*
+Solves: *"It's hard to connect to non-Argo free sources and know which account to use."*
 
-| Button | What it does |
+| Control | What it does |
 |---|---|
-| **Connect Argo / AskSage / ALCF / All** | OAuth/API-key flow in-app. No `.env` editing. Shows `● Connected / ○ Not connected / ⚠ Token expiring` |
-| **ALCF Cluster Picker** | Dropdown: `sophia / polaris / ...` — remembers per-cluster model availability. `Test` button curls the endpoint and shows latency |
-| **Proxy: Off → On** | Starts/stops the local LiteLLM translation proxy in background (needed for non-Anthropic models in Claude Code etc.). Managed automatically; manual toggle + port display + logs |
+| **Argo → Connect** | Stores your ANL username (Argo authenticates by username). |
+| **AskSage → Validate & Save** | Validates an API key and stores it in the OS keychain. One key covers both the OpenAI- and Anthropic-compatible AskSage endpoints. |
+| **ALCF → Connect** | Uses the token from `alcf-tokens` (you run `alcf-tokens login inference` in a terminal first; the page shows the steps). A cluster dropdown picks one cluster or all of them. |
+| **Connect All** | Walks through Argo → AskSage → ALCF. |
+| **Proxy toggle** | Disabled placeholder. **Planned:** start/stop the local LiteLLM translation proxy. |
 
-> Beginners just click **Connect All**. The app handles Argo vs. AskSage (free, limited tokens) vs. ALCF (free, weaker, unlimited) as unified inference sources with badges:
-> `🟦 Argo · 🟨 AskSage · 🟩 ALCF` — you pick a model, not a backend.
+Backends at a glance: Argo (ANL gateway), AskSage (free, limited tokens), ALCF (free, unlimited tokens, models vary by cluster and some may be cold or offline).
 
 CLI mirror:
 ```bash
 argopinion connect argo
-argopinion connect alcf --cluster sophia
+argopinion connect asksage
+argopinion connect alcf [--cluster sophia|metis|minerva|tara]   # default: all clusters
 argopinion connect all
-argopinion proxy start|stop|status   # NOT implemented yet (stub)
+argopinion secret get argo|asksage|alcf   # prints only the credential on stdout (safe for scripts / apiKeyHelper)
+argopinion proxy start|stop|status        # NOT implemented yet (stub)
 ```
 
-Credentials for harnesses (also used by Claude Code's `apiKeyHelper`) can be printed on stdout — nothing else is printed, so it is safe to wire into scripts:
+### 2. Models — Strongest models, without the research
 
-```bash
-argopinion secret get argo|asksage|alcf   # prints the credential for PROVIDER
-```
-
-### 2. Models — Newest / Strongest / Cheapest, without the research
-
-Solves: *“Hard to know which models are newest, strongest, cheapest, or good on ALCF.”*
+Solves: *"Hard to know which models are strongest, or good on ALCF."*
 
 A single **Model Catalog** table, aggregated from all connected backends:
 
-- **Sorts:** `Newest ▾ | Strongest | Cheapest | Most Expensive` — one click.
-- **Filters:** Backend, context length, vision/tool-use, free-tier eligible.
-- **Badges:** `★ Recommended`, `🆕 New (7d)`, `👑 Strongest in class`, `💰 Free` — driven by personal recommendation engine + bundled BenchLM scores (see `ATTRIBUTION.md`).
-- **Compare:** Checkbox 2–3 models → **Compare side-by-side** drawer (price per 1M, latency, strengths, ALCF cluster notes).
-- **(?) tooltips:** Every column has a `?` explaining e.g. “Strongest = highest BenchLM score” vs. “Newest = backend release date”.
+- **Default view:** tool-capable models that are either **★ recommended** (curated) or **🆕 new arrivals**. A new arrival was discovered live but nobody has curated it yet. Toggles reveal non-recommended and non-tool models.
+- **Sort:** `Strongest` (BenchLM score; models without a score sort last), `Cheapest`, `Most expensive`.
+- **Filters:** search, backend, show all, include non-tool models, free models only.
+- **Badges:** `★` recommended, `🆕` new arrival, `🛠` tools, `👁` vision, `💰` free tier.
+- **Compare:** tick up to 3 models → side-by-side dialog (context, capabilities, score, price, Anthropic compatibility).
+- **Details → ★ Recommend / Dismiss:** curates a model with one click. This writes `recommended` to the bundled `model_meta.json` and takes effect immediately; no code change is needed.
 
-Key actions:
+> **Prices:** there is currently no pricing data source, so price columns show "—" and the price sorts have nothing to order by. Scores come from BenchLM (bundled; see `ATTRIBUTION.md`) and are missing for many ALCF models.
 
-| Button | What it does |
-|---|---|
-| **Add Best** | One-click adds the top-recommended model per category (no decision paralysis). Respects your connected backends |
-| **Add Selected → Harnesses** | Queues chosen models for the next Sync (see §3) |
-| **Details → Recommend** | Jumps to Recommend tab pre-filled with model context |
+**Planned:** `Newest` sort, context-length filter, "Add Best" / "Add Selected → Harnesses", and per-column `(?)` tooltips.
 
 CLI mirror:
 ```bash
-argopinion models list                      # default: recommended, tools-capable models only
-argopinion models list --all                # include non-recommended models
-argopinion models list --include-non-tools  # also include models without tool support
-                                            # (only meaningful with --all — use `--all --include-non-tools` to see everything)
-argopinion models list --refresh            # force a live refresh before listing (cache is 15 min)
-argopinion models list --backend alcf       # only one backend (argo | asksage | alcf)
-argopinion models list --sort newest|strongest|cheapest|most-expensive [--free-only]
+argopinion models list                      # default: recommended + new-arrival, tool-capable models
+argopinion models list --all                # also include non-recommended models
+argopinion models list --all --include-non-tools   # everything (--include-non-tools only matters with --all)
+argopinion models list --refresh            # force a live refresh (otherwise a 15-min cache, refreshed when stale)
+argopinion models list --backend alcf       # one backend (argo | asksage | alcf)
+argopinion models list --sort strongest|cheapest|most-expensive [--free-only]
 argopinion models compare gpt-oss-120b <id2> <id3>
-argopinion models check-new   # curls each backend, shows "3 new models available"
+argopinion models check-new                 # live refresh; prints new / changed / removed since the last cache
 ```
 
-By default `models list` shows only **recommended, tools-capable** models. `--all` also includes non-recommended models; `--include-non-tools` also includes models without tool support and is only meaningful together with `--all`. Default sort is `strongest`; results come from a 15-minute cache unless `--refresh` is passed.
+### 3. Harnesses — Stop editing config files by hand
 
-### 3. Harnesses — Stop editing `settings.json` by hand
+Solves: *"Hard to swap backends in Claude Code"* and *"Hard to keep all harness configs up to date."*
 
-Solves: *“Hard to swap backends in Claude Code”* and *“Hard to keep all harness configs up-to-date.”*
+Supported harnesses and the files argopinion manages:
 
-**A) Active Harness Switcher** (top of tab)
+| Harness | Config | Notes |
+|---|---|---|
+| Claude Code (`claude-code`) | `~/.claude/settings.json` | Only one active model, so sync does nothing for it. Use swap. Only models marked Anthropic-`/v1/messages`-compatible (`anthropic_ok`) are allowed unless `--force`; backends with no Anthropic endpoint are always refused. |
+| opencode | `~/.config/opencode/opencode.json` | JSONC is accepted (comments / trailing commas). |
+| maki | `~/.config/maki/providers.toml` | |
+| pi | `~/.pi/agent/models.json` (+ `settings.json` for the default) | Honors `PI_CODING_AGENT_DIR`. |
 
-```
-Active Harness: [Claude Code ▾]   Backend: [Argo ▾]   Model: [claude-3.5-sonnet (Argo) ▾]   [ Apply ✓ ]
-                                   Proxy: auto-managed (LiteLLM) — non-Anthropic models translated transparently
-```
+argopinion only ever writes **its own provider blocks** (`argo`, `asksage-openai`, `asksage-anthropic`, `alcf-inference-<cluster>`). Other providers in your config (openrouter, …) are never touched.
 
-- Detected harnesses auto-listed: **Claude Code** (`claude-code`), **OpenCode** (`opencode`), and **maki** (`~/.config/maki/providers.toml`) — from known `settings.json`/`config.json`/`providers.toml` paths.
-- Changing Backend/Model and hitting **Apply** rewrites the correct config + restarts proxy if needed. No manual JSON.
-- **Swap ALCF backend** is just another Backend option inside the same dropdown.
+**A) Default Model Switcher** (top of tab)
+
+Pick harness → backend → (ALCF cluster) → model, then **Preview** or **Apply**.
+
+- The model list puts ★ recommended models first, then 🆕 new arrivals (marked "new arrival"). Curated `priority` in `model_meta.json` decides the preselected default (e.g. `muse-spark-bf16` on ALCF).
+- Apply creates the provider block if needed, adds the model, and makes it the harness's default model.
 
 **B) Sync Center** (bottom of tab)
 
-The app keeps a log of every harness/config path it manages (`~/.argopinion/harnesses.toml`).
+The app keeps a registry of every harness it manages (`~/.argopinion/harnesses.toml`).
 
 | Button | What it does |
 |---|---|
-| **Scan for Harnesses** | Finds local harness configs; let user check/uncheck which to manage |
-| **Check for Updates** | Curls each backend first, shows diff: `+ gpt-4.1 · ~ claude-3.5-new · - retired-model` *before* writing |
-| **Sync All** | Adds the latest recommended, tool-capable models to managed configs. Shows preview diff → confirm → write |
-| **Test After Sync** | Auto-runs a tiny test prompt against each updated harness/backend, shows `✓ pass / ✗ fail` with logs |
+| **Scan** | Finds installed harnesses; you choose which to manage. |
+| **Check for Updates** | Dry run: shows the diff each harness would get, using the cached catalog. Refresh the catalog on the Models tab first for live data. |
+| **Sync All** | Adds recommended, tool-capable models to each managed harness. Shows a preview diff → confirm → write. |
+| **Test after sync** | Sends a tiny prompt through each updated harness's configured model and shows `✓ / ✗` with the reason. |
+| **Undo Last Sync** | Restores every file written by the last sync/swap from its backup. |
 
-Non-destructive by default: backups to `settings.json.bak.<timestamp>` + **Undo Last Sync**.
+What **sync** does:
+
+- Adds missing ★ recommended + tool-capable models. 🆕 new arrivals are never added automatically; recommend them first or pick one with swap.
+- **Creates** argopinion's provider blocks (and the config file, if it doesn't exist) when a backend has models to add, so a fresh install gets populated on the first sync.
+- Never changes your default model (that's swap) and never removes anything unless you pass `--prune` (models the backend no longer offers) or `--prune-nonrecommended` (opencode, maki, pi).
+- When nothing is written, it says **why**, per backend. Examples: "no models in the catalog — not connected, offline, or never refreshed", "none are recommended + tool-capable", "Argo username unknown". Running sync again when nothing changed leaves the files byte-identical.
+- Every written file is backed up first to `<file>.bak.<timestamp>`.
+
+**Test after sync** reports upstream problems as failures; it doesn't hide them:
+
+- a missing env var (e.g. `ALCF_INFERENCE_API_KEY` not set for maki)
+- ALCF `404 endpoint_not_found` (a stale model id)
+- ALCF `503 … not ready` or timeouts while a cluster cold-starts (common on `sophia`; retry later)
 
 CLI mirror:
 ```bash
-argopinion harnesses scan
-argopinion harnesses check          # preview new/retired models
+argopinion harnesses scan [--yes]
+argopinion harnesses check                            # dry-run diff for every managed harness
 argopinion harnesses sync --dry-run
 argopinion harnesses sync --test                      # sync + test-call each
-argopinion harnesses sync --prune-nonrecommended      # remove managed models that are not recommended/tool-capable
-argopinion harnesses swap --harness claude-code --backend alcf --cluster sophia --model gpt-oss-120b
-argopinion harnesses undo           # restore previous config from the last sync/swap's backups
+argopinion harnesses sync --prune                     # also remove models the backend no longer offers
+argopinion harnesses sync --prune-nonrecommended      # also remove managed models that are not recommended/tool-capable
+argopinion harnesses swap --harness claude-code --backend alcf --cluster sophia --model gpt-oss-120b [--test] [--force]
+argopinion harnesses undo                             # restore previous configs from the last sync/swap's backups
 ```
-
-Sync only adds models that are both recommended and tool-capable by default, so managed configs stay small. Existing models are left alone; `--prune-nonrecommended` removes managed entries that fall out of that set (opencode and maki).
-
-> Claude Code swaps are only allowed to models that are tool-calling and Anthropic-`/v1/messages`-compatible (`anthropic_ok` in the catalog) — e.g. `gpt-oss-120b` on ALCF Sophia. Anything else is refused unless you pass `--force`.
 
 ### 4. Recommend — Personal, not just a table
 
 > **Not implemented yet (stub).** `argopinion recommend` exits with "not implemented yet". This section is the design spec.
 
-Solves: *“Personal recommendations so users don’t need to compare everything themselves.”*
+Solves: *"Personal recommendations so users don't need to compare everything themselves."*
 
 A short wizard + optional chat:
 
 1. **I am a…** `[AI Developer] [App Developer / Scientist / Student] [Not a developer]` — changes weighting (cost vs. coding strength vs. autonomy).
 2. **My task is…** `[Chat] [Code gen] [Agents / autonomous workflows] [RAG] [Vision]` + **Budget:** `[Free only] [ANL budget] [Cheapest capable]`
-3. → **Recommendation Card:** “Use X on Argo for quality, Y on ALCF for unlimited free runs” with **Why?** cost/benefit breakdown and **Apply to Claude Code** button directly.
+3. → **Recommendation Card:** "Use X on Argo for quality, Y on ALCF for unlimited free runs" with **Why?** cost/benefit breakdown and **Apply to Claude Code** button directly.
 
 Extras:
-- **Ask AI:** Chat box grounded in the live catalog + bundled benchmark scores — e.g. “What’s cheapest for 100k-token RAG?”
-- **Cost Calculator:** Slider for tokens/month → estimated $ across backends.
+- **Ask AI:** Chat box grounded in the live catalog + bundled benchmark scores — e.g. "What's best for 100k-token RAG?"
+- **Cost Calculator:** Slider for tokens/month → estimated $ across backends (needs a pricing source first).
 
 CLI mirror — **not implemented yet (stub)**:
 ```bash
@@ -170,28 +190,31 @@ argopinion recommend chat "best ALCF model for code review?"
 ## How it fits together
 
 ```
-[Connect All] → [Models: Add Best / Compare] → [Harnesses: Apply or Sync All + Test]
-                          ↕
-                    [Recommend Wizard] — shortcuts the decision
+[Connect] → [Models: browse / compare / ★ curate] → [Harnesses: Sync All or Switch default → Test after sync]
+                              ↕
+                  [Recommend wizard] — Planned
 ```
 
-- Beginners: `argopinion` → **Connect All** → **Add Best** → **Apply to Claude Code** — 3 clicks.
-- Power users: Sort/compare, pick ALCF cluster, sync 5 harnesses at once, verify with test-calls.
+- Beginners: `argopinion` → **Connect All** → **Harnesses → Sync All** (or pick a default in the Switcher) → **Test after sync**.
+- Power users: sort/compare, curate ★/🆕 models, pick an ALCF cluster, sync several harnesses at once, verify with test calls, undo if needed.
 
 ## Notes
 
-- **LiteLLM proxy** (`localhost:4000`) — **not implemented yet (stub)**; `argopinion proxy start|stop|status` exists but does nothing yet. When implemented: no manual config; argopinion will write the proxy config from your connected backends.
-- **New-model checks** are cached (15 min) and never overwrite without preview + backup.
-- **BenchLM scores:** bundled in `model_meta.json`; see `ATTRIBUTION.md` for license/attribution. Refresh with `pixi run -e dev benchlm-scores` (dry-run by default; pass `--write` to apply).
+- **State:** settings in `~/.config/argopinion/`, catalog cache in `~/.cache/argopinion/catalog.json`, logs in `~/.local/state/argopinion/`, harness registry in `~/.argopinion/harnesses.toml`. If `ARGOPINION_HOME` is set, all of these live under it instead.
+- **Secrets:** Argo/AskSage in the OS keychain (`keyring`). ALCF tokens are owned by `alcf-tokens` and are never copied anywhere.
+- **Catalog refresh:** cached for 15 minutes. If a backend is unreachable, its last known models are kept and marked stale. Harness writes always go through preview + backup.
+- **Curation:** `src/argopinion/data/model_meta.json` holds `recommended`, `priority`, display names, and scores. Editing it (or using ★ Recommend / Dismiss) takes effect on the next catalog read.
+- **BenchLM scores:** bundled in `model_meta.json` under CC BY-NC 4.0; see `ATTRIBUTION.md`. Refresh with `pixi run -e dev benchlm-scores` (dry run by default; pass `--write` to apply).
+- **LiteLLM proxy** (`localhost:4000`) — **not implemented yet (stub)**. Planned: argopinion writes the proxy config from your connected backends so non-Anthropic models can be used in Claude Code.
 
 ## User Stories → Features Map
 
-| Pain | Feature/Button |
-|---|---|
-| Swap Claude Code backends manually | **Harnesses → Active Harness Switcher → Apply** (proxy auto-handled) |
-| Keep all `settings.json` current | **Harnesses → Check for Updates (preview) → Sync All → Test After Sync + Undo** |
-| Use AskSage/ALCF alongside Argo | **Connect → Connect All** — unified catalog with free/badges + ALCF Cluster Picker |
-| Know newest/strongest/cheapest + ALCF “good” models | **Models → Sort/Compare + Badges + (?) tooltips + ALCF cluster notes** |
-| Don’t want to compare manually | **Add Best** + **Recommend wizard/chat/cost calculator** |
+| Pain | Feature | Status |
+|---|---|---|
+| Swap Claude Code backends manually | **Harnesses → Default Model Switcher → Apply** / `harnesses swap` | ✓ (Anthropic-compatible models; proxy for others is planned) |
+| Keep all harness configs current | **Harnesses → Check for Updates → Sync All → Test after sync + Undo** | ✓ |
+| Use AskSage/ALCF alongside Argo | **Connect → Connect All**, unified catalog with backend + free badges | ✓ |
+| Know strongest models + ALCF "good" models | **Models → Sort/Compare + ★/🆕 badges + curated priority** | ✓ (no pricing data; "Newest" planned) |
+| Don't want to compare manually | **Add Best** + **Recommend wizard/chat/cost calculator** | Planned |
 
 ---

@@ -122,7 +122,7 @@ def _alcf_card(settings: config.Settings) -> ui.select:
         ui.button("Connect", icon="dns", on_click=connect).props("color=primary")
         with ui.column().classes("gap-0"):
             ui.label("Not connected? In a terminal:").classes("text-xs text-grey-7 font-medium")
-            ui.label("1.  alcf-tokens login        # opens Globus in your browser").classes("text-xs text-grey-7 font-mono")
+            ui.label("1.  alcf-tokens login inference        # opens Globus in your browser").classes("text-xs text-grey-7 font-mono")
             ui.label("2.  alcf-tokens test-token inference   # verify").classes("text-xs text-grey-7 font-mono")
             ui.label("3.  come back here and click Connect").classes("text-xs text-grey-7")
     return cluster

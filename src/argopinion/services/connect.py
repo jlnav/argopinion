@@ -84,7 +84,7 @@ def connect_alcf(cluster: str | None = None) -> ConnectResult:
         return ConnectResult(
             "alcf",
             False,
-            "No ALCF inference token found. Run `alcf-tokens login` in a terminal, then try again. "
+            "No ALCF inference token found. Run `alcf-tokens login inference` in a terminal, then try again. "
             "Verify with `alcf-tokens test-token inference`.",
         )
     clusters = [cluster] if cluster else list(config.DEFAULT_ALCF_CLUSTERS)
@@ -98,7 +98,7 @@ def connect_alcf(cluster: str | None = None) -> ConnectResult:
             return ConnectResult("alcf", False, f"Could not validate token: {e}")
         ok = None
     if ok is False:
-        return ConnectResult("alcf", False, "ALCF rejected the token; run `alcf-tokens login` to re-authenticate.", reachable=True)
+        return ConnectResult("alcf", False, "ALCF rejected the token; run `alcf-tokens login inference` to re-authenticate.", reachable=True)
     settings = config.load_settings()
     settings.alcf_clusters = clusters
     enable_provider(settings, "alcf")

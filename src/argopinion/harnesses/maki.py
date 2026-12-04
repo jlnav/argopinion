@@ -11,7 +11,7 @@ telnyx, …) is never touched. The top-level map is the file itself — there is
 no ``providers`` wrapper.
 
 - ``render(None)`` (sync): add recommended, tool-capable catalog models missing
-  from managed provider blocks that already exist; existing entries are left
+  from managed provider blocks (created if the backend has syncable models); existing entries are left
   untouched; models no longer in the catalog are recorded in ``last_removed``
   and deleted with ``prune=True``; known managed entries that are not sync-eligible
   are deleted with ``prune_nonrecommended=True``.
@@ -43,6 +43,9 @@ import tomli_w
 from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_for
 from ..utils.fs import atomic_write, unified_diff
 from .base import (
+    NOTE_NO_MODELS,
+    NOTE_NO_SYNCABLE,
+    NOTE_NO_USERNAME,
     HarnessStatus,
     IncompatibleSelection,
     Selection,
@@ -207,6 +210,7 @@ class MakiHarness:
         self.force = force
         self.prune_nonrecommended = prune_nonrecommended
         self.last_removed: list[str] = []
+        self.last_notes: list[tuple[str, str | None, str]] = []
 
     @property
     def config_path(self) -> Path:
@@ -304,16 +308,26 @@ class MakiHarness:
         data = copy.deepcopy(self._read())
         models = catalog.all_models()
         self.last_removed = []
+        self.last_notes = []
 
         if sel is None:
             for ep in ENDPOINTS.values():
                 pid = ep.opencode_id
-                block = data.get(pid)
-                if not isinstance(block, dict):
-                    continue
                 matching = [m for m in models if _belongs(m, ep)]
                 if not matching:
+                    self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_MODELS))
                     continue
+                block = data.get(pid)
+                if not isinstance(block, dict):
+                    if not any(is_syncable_model(m) for m in matching):
+                        self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_SYNCABLE))
+                        continue
+                    try:
+                        block = self._new_provider_block(ep)
+                    except IncompatibleSelection:
+                        self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_USERNAME))
+                        continue
+                    data[pid] = block
                 cat = {m.id: m for m in matching}
                 syncable = {m.id for m in matching if is_syncable_model(m)}
                 existing = block.get("models")

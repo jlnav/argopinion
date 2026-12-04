@@ -89,6 +89,43 @@ class Selection:
     cluster: str | None = None
 
 
+NOTE_NO_MODELS = "no_models"
+NOTE_NO_SYNCABLE = "no_syncable"
+NOTE_NO_USERNAME = "no_username"
+
+_NOTE_TEXT = {
+    NOTE_NO_MODELS: "no models in the catalog — not connected, offline, or never refreshed "
+                    "(check `argopinion status`, then `argopinion models list --refresh`)",
+    NOTE_NO_SYNCABLE: "models found, but none are recommended + tool-capable — nothing to add "
+                      "(recommend one in the Models tab, or use swap to pick one explicitly)",
+    NOTE_NO_USERNAME: "Argo username unknown — run `argopinion connect argo`",
+}
+
+
+def format_sync_notes(entries: list[tuple[str, str | None, str]]) -> list[str]:
+    """Turn ``(opencode_id, cluster, reason)`` triples from ``render(None)`` into readable lines.
+
+    ALCF clusters (and AskSage protocol variants) sharing a reason collapse into one line,
+    so a user who never connected ALCF sees one note, not four.
+    """
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for pid, cluster, reason in entries:
+        if cluster:
+            label, detail = "alcf", cluster
+        elif pid.startswith("asksage-"):
+            label, detail = "asksage", pid.removeprefix("asksage-")
+        else:
+            label, detail = pid, None
+        grouped.setdefault((label, reason), [])
+        if detail:
+            grouped[(label, reason)].append(detail)
+    out: list[str] = []
+    for (label, reason), clusters in grouped.items():
+        name = f"{label} ({', '.join(clusters)})" if clusters else label
+        out.append(f"{name}: {_NOTE_TEXT.get(reason, reason)}")
+    return out
+
+
 class IncompatibleSelection(ValueError):
     """Raised by render() when the backend/model cannot drive this harness."""
 

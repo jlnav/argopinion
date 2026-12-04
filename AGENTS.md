@@ -1,93 +1,135 @@
-# AGENTS.md — argopinion contributor notes
+# AGENTS.md — working in argopinion
 
-This is a **tentative draft** — treat it as onboarding for new coding-agent sessions. Prefer the code over this doc when they disagree.
+Read this before you change code. If this file and the code disagree, **the code wins** — and fix this file in the same change.
 
-## What argopinion is
+## 1. What this project is (30 seconds)
 
-Combines ANL AI models from **Argo, AskSage, ALCF** (sophia/metis/minerva/tara clusters) into one CLI + NiceGUI dashboard. Implemented slice: `connect`, `status`, `models`, `harnesses` (claude-code + opencode + maki), `secret get`. Stubs: `recommend`, `doctor`, `proxy`/`LiteLLM`. See `README.md` (spec) and `PROGRESS.md` (slice status).
+`argopinion` (alias `ao`) is a CLI + NiceGUI dashboard for ANL/DOE staff. It does three things:
 
-## Quick start
+1. **Connect** to three AI backends: **Argo**, **AskSage**, **ALCF** (clusters `sophia`, `metis`, `minerva`, `tara`).
+2. **Discover** which models each backend offers → one cached **catalog**.
+3. **Write coding-tool configs** ("harnesses") so tools like opencode can use those models.
 
-```bash
-pixi install -e dev
-pixi run -e dev test                 # no network; all tests pass offline
-pixi run -e dev lint                 # ruff check src tests
-pixi run -e dev argopinion status
-pixi run -e dev argopinion models list [--refresh] [--backend alcf] [--all] [--include-non-tools]
-pixi run -e dev argopinion harnesses scan|check|sync|swap|undo
-pixi run -e dev argopinion start     # dashboard http://127.0.0.1:7777 (Recommend tab still stub)
-```
+Harnesses: `claude-code`, `opencode`, `maki`, `pi`. Stubs (not implemented): `recommend`, `doctor`, `proxy`/LiteLLM.
 
-- Entry points: `argopinion` and alias `ao`. Requires Python ≥ 3.11.
-- Pixi env was relocated once — if `pixi install` misbehaves: `rm -rf .pixi/envs && pixi install -e dev`.
-- Never bypass pixi for tested commands (tests/lint/run): `pixi run -e dev …`. use the default model for subagents.
+`README.md` is the **product spec** (what users should experience). `PROGRESS.md` is slice status.
 
-## Repo layout
+## 2. Rules (always follow)
 
-| Path | Role |
-|------|------|
-| `src/argopinion/providers/` | Argo, AskSage (openai+anthropic, dedupe), ALCF (4 clusters via `AlcfProvider`), `endpoints.py` (SSoT for base URLs/env vars/opencode+maki ids), `_http.py` (`ProviderError.kind`) |
-| `src/argopinion/data/catalog.py` | `Catalog`/`ProviderCatalog` (to_dict/from_dict, diff on provider+cluster+id) |
-| `src/argopinion/data/model_meta.json` + `meta.py` | Curated metadata merged into provider `ModelInfo` (display_name, prices, `score`, `recommended`, `priority`). Backends-scoped via `backends: [...]`. `priority` (int, lower = earlier in harness picker; optional). |
-| `src/argopinion/services/discovery.py` | Fan-out to providers, 15-min TTL, stale fallback (`stale=True`), `merge_meta` on save + re-enriched on `get_cached_catalog()` read (idempotent — safe to surface meta updates without network refresh; old caches lack `priority` until next read). |
-| `src/argopinion/harnesses/` | `base.py` (`Selection`/`SyncResult`/`TestResult`, `is_syncable_model = recommended ∧ tools`, `JsonHarnessBase` + `atomic_write`+`.bak.<ts>` backups, byte-identical when unchanged, preserves inline-list formatting), `claude_code.py` (`~/.claude/settings.json`, `apiKeyHelper = argopinion secret get <backend>`, blocks non-Anthropic unless `--force`), `opencode.py` (JSONC → JSON, honors `providers`/`provider` key + trailing commas; adds only recommended+tool-capable models, never touches unmanaged providers), `maki.py` (`~/.config/maki/providers.toml`, managed slugs = `Endpoint.opencode_id`; sync adds missing recommended+tool-capable only; swap sets `default_model` and clears elsewhere; unmanaged providers untouched; prune opt-in) |
-| `src/argopinion/services/propagate.py` | Plan/apply/undo orchestrator; registry `harnesses.toml` records `last_backup` + `last_sync_batch` |
-| `src/argopinion/services/probe.py` | `probe_anthropic|openai|responses` (never raises for HTTP/auth, never echoes token; see Probes) |
-| `src/argopinion/ui/pages/` | `overview` (snapshot counts from `model_card.filter_models` — same default view as Models), `models` (table/compare/detail; `model_card.py` owns sorting/filtering), `harnesses` (Switcher + Sync Center), `connect`, `layout`/`components` |
-| `src/argopinion/config.py` | Paths + `Settings` (XDG + `ARGOPINION_HOME`; dashboard 7777, LiteLLM 4000) |
+1. Run everything through pixi. Never call `pytest`/`ruff`/`python` directly.
+   ```bash
+   pixi install -e dev
+   pixi run -e dev test     # offline, must pass before you finish
+   pixi run -e dev lint     # ruff, must be clean before you finish
+   ```
+2. Tests never touch the network or the real home dir. Use the `isolated_home` fixture (`tests/conftest.py`).
+3. Never write a real secret anywhere (code, tests, fixtures, logs, probe output).
+4. Never touch a provider block that argopinion doesn't own (see §5 "Managed set").
+5. Never invent model data (`score`, `price_in/out`, `context_length`). If you don't know it, use `null`.
+6. Never hide an upstream failure. ALCF 503/404/timeouts should show up as failures, not get retried until they look green.
+7. Don't commit or push unless the user asks.
+8. Don't edit a user's real `~/.config/...` files without asking. Never clear ALCF tokens.
+9. When behavior changes, update this file, the module docstring, and the tests **together**.
 
-## State & secrets
+## 3. Before you build anything: check it against the spec
 
-- XDG (unless `ARGOPINION_HOME` set): `~/.config/argopinion/` (settings + LiteLLM config), `~/.cache/argopinion/catalog.json` (benchmark scores ship bundled in `model_meta.json`; no external score fetch), `~/.local/state/argopinion/` (logs/journal), `~/.argopinion/harnesses.toml` (managed-harness registry, enabled list, backup journal).
-- Tests set `HOME`+`ARGOPINION_HOME` to a temp dir and stub `keyring` (see `tests/conftest.py`). Never write real secrets in tests — `tests/test_harness_maki.py` uses an isolated home and monkeypatches `resolve_token`.
-- Provider secrets: OS keychain (`keyring`) for argo/asksage; ALCF token via `alcf-tokens` (`resolve_token("alcf")`). `argopinion secret get <backend>` is what Claude Code's `apiKeyHelper` invokes — it re-resolves live (ALCF is short-lived on purpose).
+Earlier sessions shipped a bug this way. The harness `sync` only filled provider blocks that **already existed**. On a fresh config it wrote nothing and said "up to date". The code did it, an old version of this file called it "the mental model", and the tests asserted it. But `README.md` promises "First launch: **Connect → Pick → Sync** in < 60s". A real first user hit the bug.
 
-## Providers & catalog — what actually bites
+So before you keep or add a behavior:
 
-- **Argo `/models` lies:** `id` is display label, `internal_id` is the model id; `created` is identical for every model (the response time) → always discarded. `argo.py` does the remapping + uniform-`created` detection.
-- **Endpoint SSoT:** `providers/endpoints.py` — single truth for `openai_base` / `anthropic_base` / `opencode_base` / `maki id` / `auth_style` / `env_var`. ALCF clusters: `sophia/vllm/v1`, `minerva/api/v1`, etc. AskSage has two variants (`server/openai/v1`, `server/anthropic`); ALCF `sophia` is the only vLLM cluster (Triton/DINOv3/SAM3 extras filtered); others are `api/v1` with `messages`/`responses`/`chat_completions`.
-- **ALCF `/models` is cluster-scoped** (`/resource_server/{cluster}/models` → `capabilities.api_protocols` → `anthropic_ok` requires `messages`). `AlcfClusterProvider` + `AlcfProvider` fan out; `tara` historically had ID mismatches (`nemotron-35-super-v1` vs `-vl`), `sophia` cold starts return `503 internal_endpoint_error: online but not ready to receive tasks` or 90s read-timeouts (`gemma-4-26B-A4B-it`, `gemma-4-E4B-it` during this session).
-- **Model identity for diffs:** `provider + cluster + id` (`data/catalog.py:_model_key`). Changing a provider name or ALCF cluster string creates ghost add/removes.
+- **Ask what a brand-new user sees.** That's someone who just ran `argopinion connect`, has an empty or missing harness config, and has a cold cache.
+- **Silent no-ops are bugs.** If an action can do nothing, it has to say *why* ("no ALCF models in catalog — run `models list --refresh`"), not "up to date".
+- **A test that asserts current behavior is not proof the behavior is right.** If it disagrees with `README.md`, raise it with the user.
+- **Don't treat descriptions in this file as requirements.** Words like "never", "intentionally" and "the mental model" describe what the code did when the line was written. Rules in §2 are requirements.
 
-## Bundled metadata & recommendation
+## 4. Where to change things
 
-- `data/model_meta.json` is curated (`recommended`, `display_name`, `context_length`, `price_in/out`, `score`, `priority`). `tools/update_benchlm_scores.py` refreshes `score` from BenchLM (`python tools/update_benchlm_scores.py`, dry-run default, `--write` applies; see `ATTRIBUTION.md`). `_META_FIELDS` enumerates what `meta.py` ingests; `_merge_entries` merges same-normalized-key collisions (first-non-null for most fields, `any(recommended)` truthy-wins, `min(priority)` for priority). Backend-scoped via `backends: []` (universal when absent).
-- Meta merge semantics: absent key in a bundled entry → cached value kept; explicit `null` → cached value cleared (so withdrawn BenchLM scores and dropped prices propagate on next read); non-numeric like `"N/A"` → skipped. `tools/update_benchlm_scores.py --write` clears `score` to null when BenchLM reports `displayScore: null`, and `NEVER_MATCH` slugs are force-cleared.
-- Maki “Test after sync” resolves credentials exactly the way maki itself does: inline `api_key`, else the variable named by `api_key_env` (must be set in maki's env — it does NOT read argopinion's keyring), else `resolve_token()`. Failures name the missing credential instead of silently probing with the wrong key.
-- `recommended ∧ support_tools` = syncable (`is_syncable_model`). `--prune-nonrecommended` removes managed entries that fall out; otherwise they remain. `score` (BenchLM display score, CC BY-NC 4.0; see `ATTRIBUTION.md`) is null for some ALCF entries — do not assume it exists when ranking.
-- `priority` (optional int, added 2026-11) breaks ties in the harness picker (`ui/pages/harnesses.py:_sort_models`) — lower = earlier. Curated for verified ALCF working defaults: `muse-spark-bf16` (1) → `inkling-2-small` (2) → `gemma-4-31B-it` (3), etc. Without it, picker falls back to alphabetical, which would preselect `gemma-4-26B-A4B-it` on Sophia (currently unservable). Changes take effect immediately — `get_cached_catalog()` re-runs `merge_meta` on read.
+| You want to… | Edit | Then also update |
+|---|---|---|
+| Add or rename a backend URL, env var, harness provider id | `providers/endpoints.py` (single source of truth) | `tests/test_http_endpoints.py` |
+| Change ALCF cluster list | `config.py:DEFAULT_ALCF_CLUSTERS` | README tables, `backends` in `model_meta.json` |
+| Recommend / un-recommend / reorder a model | `data/model_meta.json` (`recommended`, `priority`). **No code change.** | nothing (applied on next catalog read) |
+| Add a metadata field | `data/meta.py:_META_FIELDS` | `tests/test_model_meta.py` (`REQUIRED_FIELDS`/`NUMERIC_FIELDS`), `tests/test_meta.py` |
+| Refresh benchmark scores | `pixi run -e dev benchlm-scores` (dry-run), add `--write` to apply | see `ATTRIBUTION.md` (CC BY-NC 4.0) |
+| Change what a harness writes | `harnesses/<name>.py` → `render()` | `tests/test_harness_<name>.py` |
+| Add a new harness | new `harnesses/<name>.py`, add class to `HARNESS_ADAPTERS` in `harnesses/__init__.py` | new test file modeled on `test_harness_maki.py` |
+| Change which models are "syncable" | `harnesses/base.py:is_syncable_model` | **ask the user first**: it's the trust boundary |
+| Harness picker order / preselection | `ui/pages/harnesses.py:_sort_models`, `offered_models` | `tests/test_ui_pages.py` |
+| Models table default filter | `ui/components/model_card.py:filter_models` | `ui/pages/overview.py` counts **and** `cli.py` `models list` (all three must match) |
+| Live test-call ("Test after sync") | `services/probe.py`, each harness's `test_call()` | `tests/test_probe.py` |
+| Secrets / ALCF login detection | `utils/secrets.py` (`resolve_token`, `alcf_token_stored`) | `tests/test_secrets.py` |
+| Sync/undo orchestration, backups journal | `services/propagate.py` | `tests/test_propagate.py`, `tests/test_harness_registry.py` |
 
-## Harnesses — the mental model
+Find a symbol fast: `grep -rn "def is_syncable_model" src`.
 
-- **Sync (`render(None)` / `harnesses sync` / Sync All):** Adds missing recommended+tool-capable models to *already-existing* managed blocks only. Never creates a block, never sets `default_model`, never removes anything without `--prune` / `--prune-nonrecommended`. On a fresh install, first `sync` is a no-op — creation requires the switcher/swap.
-- **Switch (`render(sel)` / `harnesses swap` / Default Model Switcher):** Validates model in catalog (unless `--force`), creates the provider block if missing, appends the model entry if needed, sets `default_model`, clears `default_model` from every other managed block (exactly one active), atomic write + `.bak.<ts>`. Preselection when no current model: `models[0]` from `_sort_models(offered_models(...))`.
-- **Managed set:** Exactly `Endpoint.opencode_id` values (`argo`, `asksage-openai`, `asksage-anthropic`, `alcf-inference-{cluster}`) for maki; analogous keys for claude-code/opencode. Anything else (openrouter, telnyx, …) is never touched.
-- **Warnings:** `check_warnings()` reports (a) managed models that are in the catalog but no longer recommended/tool-capable (needs `--prune-nonrecommended`), and (b) `default_model` not in catalog — or in catalog but not recommended/tool-capable. Use these *before* "Test after sync".
-- **Formatting:** `opencode.json` JSONC (comments/trailing commas) and `maki` `providers.toml` `[[slug.models]]` inline arrays are preserved as much as feasible (`_INLINE_LIST_RE`, `tomli_w` inline output). If sync reports "already up to date", the file should be byte-identical.
+## 5. Harnesses: how sync and swap work
 
-## Probes — "Test after sync"
+Each harness adapter implements `render(sel, catalog) -> dict` (the new config) and inherits `sync()`/`preview()` (diff, atomic write, `<file>.bak.<timestamp>` backup).
 
-- Three helpers in `services/probe.py`: `probe_anthropic` (`POST {base}/v1/messages` + `anthropic-version: 2023-06-01`), `probe_openai` (`POST {base}/chat/completions`), `probe_responses` (`POST {base}/responses` with `max_output_tokens`). All: never raise, never leak token in `detail`, return `TestResult(ok, latency_ms, detail)`.
-- **Compatibility shims added in-session:** AskSage OpenAI models (e.g. `gpt_6_luna`) reject `max_tokens` on `/chat/completions` — `probe_openai` retries once with `max_completion_tokens` on `400 max_tokens/max_completion_tokens`.
-- **Empty = failure.** All three probes fail (`TestResult.ok=False`) when the response carries no usable text; `probe_responses` reports terminal `failed`/`incomplete` statuses (truncated-but-nonempty text still counts as reachable). Probes use a 64-token budget. Maki's `test_call` resolves credentials exactly as maki itself does: inline `api_key` → `api_key_env` variable (must be set in maki's own env; the keyring is NOT consulted) → `resolve_token()` fallback for legacy blocks. A missing `api_key_env` is reported as its own failure with the variable name — it does not fall back to the keyring, because maki itself wouldn't see it. Maki blocks configured with `protocol = "openai-responses"` are routed to `probe_responses` (the bare `opencode_id` check in `_protocol_for` is intentionally conservative).
-- **What cannot be fixed locally:** ALCF `404 endpoint_not_found` (stale `default_model` IDs like `nemotron-3-ultra` on minerva) and `503 online but not ready` / cold-start 90s read-timeouts are upstream — probe surfaces them as `TestResult(ok=False)`; the harness adapter aggregates them into `maki — <slug>/<model>: HTTP <code> …` (never masking failures). The UI "Test after sync" uses 10 s timeout per block; cold ALCF endpoints may need 30 s on a retry.
-- **User-visible truncation:** the harness tab's pre-probe `Sync results` dialog is intentionally short; `detail` in `TestResult` is capped (~200 chars) — full bodies live in logs if needed.
+- **Managed set.** The only provider blocks argopinion may write are `Endpoint.opencode_id` values: `argo`, `asksage-openai`, `asksage-anthropic`, `alcf-inference-<cluster>`. Anything else (`openrouter`, …) is never modified, reordered, or deleted.
+- **Syncable model** = `recommended is True` **and** `supports_tools`. `recommended is None` means a "new arrival" (🆕). It shows in the UI and the picker, but sync never adds it automatically.
+- **Sync** (`render(None)`, `harnesses sync`, UI "Sync All"):
+  - For each endpoint that has models in the catalog: add any missing syncable models.
+  - If the managed block doesn't exist yet and there are syncable models, **create it** (opencode, maki, pi). This is how a fresh config gets populated.
+  - Skip endpoints with zero catalog models (not connected or offline). Don't treat that as "all removed".
+  - Skip Argo when the username is unknown (`IncompatibleSelection`).
+  - Never set the default model. Never delete unless `--prune` (gone from catalog) or `--prune-nonrecommended`.
+  - Running it twice must not change the file (the bytes stay identical).
+  - Every skipped endpoint records a reason in `adapter.last_notes` (`NOTE_NO_MODELS` / `NOTE_NO_SYNCABLE` / `NOTE_NO_USERNAME` in `harnesses/base.py`). `propagate.build_plan` turns these into `HarnessPlan.notes` with `format_sync_notes`, and the CLI and Sync Center show them as `ℹ` lines. If notes exist, the result says "nothing to add", never "up to date". A new adapter with a model list must fill `last_notes` too.
+  - With no config file, sync creates one only when `render(None)` returns something non-empty. Otherwise the item is skipped and the notes explain why. `render(None)` must return `{}` for a missing file when it has nothing to add (don't write an empty `{"provider": {}}`).
+  - `claude-code` sync is a no-op. It has no model list, only a selected model.
+- **Swap** (`render(sel)`, `harnesses swap`, UI "Default Model Switcher"):
+  - Model must be in the catalog unless `--force`.
+  - Create the block if missing, add the model entry if missing, set the default.
+  - maki: exactly one managed block has `default_model`; clear it from the others.
+  - claude-code: blocks non-Anthropic-protocol models unless `--force`. Sets `apiKeyHelper = argopinion secret get <backend>`, never an inline key.
+- **Secrets in configs** are references, never values: opencode `{env:VAR}`, maki `api_key_env = "VAR"`. Exception: Argo, whose "key" is the ANL username, not a secret.
+- **Formatting.** opencode is JSONC on read (comments and trailing commas allowed) and is rewritten as plain JSON only if something changed. It uses whichever of `provider`/`providers` already exists. maki is TOML via `tomllib` + `tomli_w`.
 
-## UI
+## 6. Providers and catalog: known traps
 
-- NiceGUI on 7777; pages: `overview` (snapshot counts = filtered default view, `format_refresh` timestamps are UTC), `models` (same filtering as CLI; `sort_models` missing keys sort last), `harnesses` (Switcher + Sync Center with preview diff, confirm dialogs, `Undo Last Sync`), `connect` (per-provider + `connect all`; stores via `argopinion connect` flows), `recommend` (still stub).
-- `overview` counts deliberately mirror `model_card.filter_models` defaults — keep them in sync.
-- Harness dialogs: "Each written file is backed up first (<name>.bak.<timestamp>). After sync you can undo."
+- **Argo `/models` is misleading.** `internal_id` is the real model id (`id` is a label). `created` is the same for every model, so it's discarded. `providers/argo.py` handles both.
+- **ALCF is per-cluster.** `/resource_server/{cluster}/models`; protocols come from `capabilities.api_protocols`. Only `sophia` is vLLM (`sophia/vllm/v1`); the others use `<cluster>/api/v1`.
+- **Model identity** = `provider + cluster + id` (`data/catalog.py:_model_key`). If you rename a provider or cluster string, every model shows up as removed and re-added.
+- **Catalog cache:** `~/.cache/argopinion/catalog.json`, 15-min TTL (`config.CATALOG_TTL_SECONDS`). A failed provider keeps its last good models, marked `stale=True`.
+- **Metadata merge** (`data/meta.py:merge_meta`) runs on refresh **and** on every cached read, so editing `model_meta.json` takes effect without a network call. Merge rules:
+  - key absent in the bundled entry → keep the cached value
+  - explicit `null` → clear the cached value
+  - non-numeric junk like `"N/A"` → ignored
+- **`priority`** (optional int, lower = first) decides the picker's preselected default. Without it, sorting is alphabetical, which can preselect a broken model. Current verified ALCF order starts with `muse-spark-bf16`. Check `model_meta.json` for the rest.
+- **`score`** is often `null`. Never assume it exists when sorting or ranking.
 
-## Testing
+## 7. Probes ("Test after sync")
 
-- One harness test = one isolated home. Pattern: `isolated_home` fixture → write config under it → `MakiHarness()` / `ClaudeCodeHarness()` → assert on rendered JSON/TOML or `check_warnings`/`test_call`. Network is always monkeypatched (`responses` or stubbed `get_json`/`probe_*`); the only live-network tooling lives in `pixi run … argopinion` itself.
-- When touching `model_meta.json` (`_META_FIELDS`, `REQUIRED_FIELDS`/`NUMERIC_FIELDS`), update `tests/test_model_meta.py` (schema + `priority` is optional) and `tests/test_meta.py` (merge semantics).
-- When touching `ui/pages/harnesses.py:_sort_models` or `offered_models`, add a case in `tests/test_ui_pages.py` (see `test_sort_models_prefers_priority_over_alphabetical`).
+- `services/probe.py`: `probe_openai` (`/chat/completions`), `probe_responses` (`/responses`), `probe_anthropic` (`/v1/messages`). They send a short prompt with a 64-token budget.
+- Contract: **never raise**, **never include the token in `detail`**, return `TestResult(ok, latency_ms, detail)`. An empty reply counts as a failure.
+- AskSage OpenAI models reject `max_tokens`. `probe_openai` retries once with `max_completion_tokens`.
+- maki `test_call` resolves credentials the way **maki itself** would: inline `api_key` → env var named by `api_key_env` (if unset, report a failure naming the variable; do *not* fall back to the keyring) → `resolve_token()` only for legacy blocks.
+- Upstream failures you can't fix: ALCF `404 endpoint_not_found` (stale model id), `503 … not ready` and long cold-start timeouts (often on `sophia`). Report them; don't paper over them.
 
-## Conventions
+## 8. State, secrets, tests
 
-- Ruff line length 110, py311 target (`pyproject.toml`). Commit messages are sparse; don't force-push or commit unless asked.
-- `ALCF_CLUSTERS` is the cluster SSoT — keep in sync with docs tables and `model_meta.json` backends.
-- Keep managed/unmanaged boundary strict — if it's not an `Endpoint.opencode_id`, don't write it.
-- Curated state lives in `model_meta.json`: update `recommended` / `priority` there (via UI or direct edit) — no code change needed; changes take effect on next catalog load via `merge_meta`.
+- Paths (XDG; everything moves under `ARGOPINION_HOME` if it's set):
+  - settings: `~/.config/argopinion/`
+  - catalog cache: `~/.cache/argopinion/`
+  - logs: `~/.local/state/argopinion/`
+  - harness registry + backup journal: `~/.argopinion/harnesses.toml`
+- Secrets:
+  - Argo and AskSage keys live in the OS keychain (`keyring`).
+  - ALCF tokens come from `alcf-tokens` (`login`, `get-token`), are short-lived, and are resolved fresh each time via `resolve_token("alcf")`.
+  - An IRI-only token does not count as logged in.
+- Test pattern:
+  ```python
+  def test_x(isolated_home):            # sets HOME + ARGOPINION_HOME to tmp, stubs keyring
+      path = isolated_home / ".config" / "opencode" / "opencode.json"
+      ...write starting config...
+      res = OpenCodeHarness().sync(None, catalog)   # build Catalog/ModelInfo by hand
+      ...assert on file contents...
+  ```
+  Stub the network: monkeypatch `get_json` / `probe_*`, or use `responses`. Always include a **fresh/empty config** case for harness changes (see §3).
+
+## 9. Style
+
+- Python ≥ 3.11, ruff line length 110. Match the surrounding code. Don't add comments unless they explain a non-obvious *why*.
+- Keep diffs small and focused. Don't reformat files you aren't changing.
+- Finish with: `pixi run -e dev test` green, `pixi run -e dev lint` clean, and a short summary of what changed and what you could not verify.

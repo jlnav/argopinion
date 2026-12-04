@@ -157,8 +157,9 @@ def test_sync_adds_missing_keeps_existing_and_unmanaged(cfg):
     entry = next(m for m in argo["models"] if m["id"] == "gpt6luna")
     assert entry["supports_vision"] is True
     assert entry["tier"] == "medium"
-    # sync only touches blocks that already exist; it never creates managed blocks
-    assert "alcf-inference-sophia" not in out
+    # sync creates missing managed blocks for backends that have syncable models
+    assert "alcf-inference-sophia" in out
+    assert "default_model" not in out["alcf-inference-sophia"]
     # unmanaged slug untouched, including its default_model
     assert out["openrouter"] == _unmanaged_block()
     assert h.last_removed == ["argo/gpt-old"]
@@ -195,9 +196,12 @@ def test_empty_providers_toml_treated_as_empty(isolated_home):
     path.parent.mkdir(parents=True)
     path.write_text("", encoding="utf-8")
     h = MakiHarness()
-    assert h.render(None, _catalog()) == {}
-    assert h.sync(None, _catalog()).updated is False
+    rendered = h.render(None, _catalog())
+    assert "alcf-inference-sophia" in rendered
+    assert all("default_model" not in b for b in rendered.values())
+    assert h.sync(None, _catalog()).updated is True
     assert h.current() is None
+    assert MakiHarness().sync(None, _catalog()).updated is False
 
 
 def test_unmanaged_block_byte_equal_after_sync(cfg):

@@ -387,3 +387,58 @@ def test_redact_diff_helper():
     assert "ANTHROPIC_AUTH_TOKEN=***" in redacted
     assert "ordinary_thing: keepme" in redacted
     assert "--- a/x" in redacted and "+++ b/x" in redacted
+
+
+def test_sync_on_fresh_opencode_explains_why_nothing_written(monkeypatch):
+    """Fresh install + no syncable models: skipped, with a reason per backend (not 'up to date')."""
+    monkeypatch.setattr("argopinion.harnesses.opencode._argo_username", lambda: None)
+    cat = Catalog(providers={
+        "alcf": ProviderCatalog(models=[
+            ModelInfo("m1", "M1", "alcf", cluster="sophia", supports_tools=True, recommended=None),
+        ]),
+        "argo": ProviderCatalog(models=[
+            ModelInfo("a1", "A1", "argo", supports_tools=True, recommended=True),
+        ]),
+    })
+    plan = propagate.build_plan(["opencode"], catalog=cat, dry_run=True)
+    item = plan.items[0]
+    assert item.skipped and "nothing to add" in item.skipped
+    assert not plan.has_changes
+    joined = "\n".join(item.notes)
+    assert "alcf (sophia): models found, but none are recommended" in joined
+    assert "argo: Argo username unknown" in joined
+    assert "asksage (openai, anthropic): no models in the catalog" in joined
+    alcf_missing = next(n for n in item.notes if n.startswith("alcf (") and "no models" in n)
+    assert all(c in alcf_missing for c in ("metis", "minerva", "tara")) and "sophia" not in alcf_missing
+
+
+def test_sync_that_writes_omits_not_connected_noise_but_keeps_actionable_notes(monkeypatch):
+    monkeypatch.setattr("argopinion.harnesses.opencode._argo_username", lambda: None)
+    cat = Catalog(providers={
+        "alcf": ProviderCatalog(models=[
+            ModelInfo("m1", "M1", "alcf", cluster="tara", supports_tools=True, recommended=True),
+        ]),
+        "argo": ProviderCatalog(models=[ModelInfo("a1", "A1", "argo", supports_tools=True, recommended=True)]),
+    })
+    plan = propagate.build_plan(["opencode"], catalog=cat, dry_run=True)
+    item = plan.items[0]
+    assert item.skipped is None and item.diff and plan.has_changes
+    assert not any("no models in the catalog" in n for n in item.notes)
+    assert any(n.startswith("argo: Argo username unknown") for n in item.notes)
+
+
+def test_cli_sync_prints_notes_instead_of_up_to_date(monkeypatch):
+    from click.testing import CliRunner
+
+    from argopinion import cli as cli_mod
+
+    cat = Catalog(providers={"alcf": ProviderCatalog(models=[
+        ModelInfo("m1", "M1", "alcf", cluster="sophia", supports_tools=True, recommended=False),
+    ])})
+    monkeypatch.setattr(cli_mod, "_catalog", lambda: cat)
+    monkeypatch.setattr(propagate, "enabled_harnesses", lambda *a, **k: ["maki"])
+    res = CliRunner().invoke(cli_mod.cli, ["harnesses", "sync", "--yes"])
+    assert res.exit_code == 0, res.output
+    assert "Everything up to date" not in res.output
+    assert "ℹ alcf (sophia): models found, but none are recommended" in res.output
+    assert "Nothing written" in res.output

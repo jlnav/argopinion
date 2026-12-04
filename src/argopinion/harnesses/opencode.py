@@ -9,7 +9,8 @@ is never touched. The top-level provider map is ``providers`` in some real files
 ``provider`` in the upstream docs: whichever exists is used (default ``provider``).
 
 - ``render(None)`` (sync): add recommended, tool-capable catalog models missing from
-  managed provider blocks that are already present; existing entries are left untouched;
+  managed provider blocks, creating a block when its backend has syncable models in the
+  catalog (so a fresh config is populated on first sync); existing entries are left untouched;
   models no longer in the catalog are recorded in ``last_removed`` and deleted with
   ``prune=True``; managed entries known but not sync-eligible are deleted with
   ``prune_nonrecommended=True``.
@@ -26,7 +27,16 @@ from typing import TYPE_CHECKING, Any
 
 from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
 from ..utils.fs import loads_jsonc
-from .base import IncompatibleSelection, JsonHarnessBase, Selection, TestResult, is_syncable_model
+from .base import (
+    NOTE_NO_MODELS,
+    NOTE_NO_SYNCABLE,
+    NOTE_NO_USERNAME,
+    IncompatibleSelection,
+    JsonHarnessBase,
+    Selection,
+    TestResult,
+    is_syncable_model,
+)
 
 if TYPE_CHECKING:
     from ..data.catalog import Catalog
@@ -99,6 +109,7 @@ class OpenCodeHarness(JsonHarnessBase):
         self.force = force
         self.prune_nonrecommended = prune_nonrecommended
         self.last_removed: list[str] = []
+        self.last_notes: list[tuple[str, str | None, str]] = []
 
     @property
     def config_path(self) -> Path:
@@ -174,17 +185,25 @@ class OpenCodeHarness(JsonHarnessBase):
         providers = data.get(key, {})
         models = catalog.all_models()
         self.last_removed = []
+        self.last_notes = []
 
         if sel is None:
-            if key not in data:
-                return data
             for ep in ENDPOINTS.values():
-                block = providers.get(ep.opencode_id)
-                if not isinstance(block, dict):
-                    continue
                 matching = [m for m in models if _belongs(m, ep)]
                 if not matching:
-                    continue  # provider offline / unauthenticated: don't treat all as removed
+                    self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_MODELS))
+                    continue
+                block = providers.get(ep.opencode_id)
+                if not isinstance(block, dict):
+                    if not any(is_syncable_model(m) for m in matching):
+                        self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_SYNCABLE))
+                        continue
+                    try:
+                        block = self._new_provider_block(ep)
+                    except IncompatibleSelection:
+                        self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_USERNAME))
+                        continue  # e.g. Argo username unknown: nothing sensible to write
+                    providers[ep.opencode_id] = block
                 cat = {m.id: m for m in matching}
                 syncable = {m.id for m in matching if is_syncable_model(m)}
                 existing = block.get("models")
@@ -203,7 +222,8 @@ class OpenCodeHarness(JsonHarnessBase):
                         self.last_removed.append(f"{ep.opencode_id}/{mid}")
                         del existing[mid]
                 block["models"] = existing
-            data[key] = providers
+            if providers or key in data:
+                data[key] = providers
             return data
 
         # swap

@@ -62,18 +62,20 @@ def test_detect_broken_models_json(pi_home):
     assert st.config_exists and st.error and "parse error" in st.error
 
 
-def test_sync_without_managed_blocks_is_noop(pi_home):
+def test_sync_without_managed_blocks_creates_them_and_keeps_unmanaged(pi_home):
     _write_models(pi_home, {
         "providers": {
             "openrouter": {"baseUrl": "https://openrouter.ai/api/v1", "api": "openai-completions",
                            "apiKey": "keep-me", "models": [{"id": "x/y"}]},
         },
     })
-    before = _models_path(pi_home).read_text()
     h = PiHarness()
     res = h.sync(None, _catalog())
-    assert not res.updated
-    assert _models_path(pi_home).read_text() == before
+    assert res.updated
+    out = json.loads(_models_path(pi_home).read_text())["providers"]
+    assert out["openrouter"]["apiKey"] == "keep-me"
+    assert any(k.startswith("alcf-inference-") for k in out)
+    assert not PiHarness().sync(None, _catalog()).updated
 
 
 def test_sync_adds_recommended_models_to_existing_block_and_preserves_unmanaged(pi_home):
