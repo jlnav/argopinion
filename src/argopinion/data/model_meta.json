@@ -1620,6 +1620,16 @@
       ],
       "recommended": false,
       "score": null
+    },
+    "ergo": {
+      "display_name": "Amazon Ergo MXFP4",
+      "price_in": null,
+      "price_out": null,
+      "context_length": 1048576,
+      "backends": ["alcf"],
+      "recommended": true,
+      "priority": 2,
+      "score": null
     }
   }
 }

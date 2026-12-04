@@ -2,7 +2,7 @@
 
 README (Harnesses tab, Sync Center): the app keeps a log of every
 harness/config it manages at ~/.argopinion/harnesses.toml
-(config.HARNESS_REGISTRY). That registry powers:
+(config.harness_registry). That registry powers:
 - "Scan for Harnesses" → detect() every known adapter, let user opt in/out
 - "Sync All"           → sync every opted-in harness
 - "Undo Last Sync"     → restore latest backup per registered harness
@@ -42,10 +42,10 @@ from .base import (
 from .claude_code import ClaudeCodeHarness
 from .maki import MakiHarness
 from .opencode import OpenCodeHarness
+from .pi import PiHarness
 
-# PiHarness (pi.py) is future work and intentionally not registered.
-HarnessAdapterClass = type[ClaudeCodeHarness] | type[OpenCodeHarness] | type[MakiHarness]
-HARNESS_ADAPTERS: tuple[HarnessAdapterClass, ...] = (ClaudeCodeHarness, OpenCodeHarness, MakiHarness)
+HarnessAdapterClass = type[ClaudeCodeHarness] | type[OpenCodeHarness] | type[MakiHarness] | type[PiHarness]
+HARNESS_ADAPTERS: tuple[HarnessAdapterClass, ...] = (ClaudeCodeHarness, OpenCodeHarness, MakiHarness, PiHarness)
 
 __all__ = [
     "HARNESS_ADAPTERS",
@@ -70,7 +70,7 @@ def adapter_names() -> list[str]:
     return [cls.name for cls in HARNESS_ADAPTERS]
 
 
-def get_adapter(name: str) -> ClaudeCodeHarness | OpenCodeHarness | MakiHarness:
+def get_adapter(name: str) -> ClaudeCodeHarness | OpenCodeHarness | MakiHarness | PiHarness:
     """Instantiate the adapter registered under `name` (KeyError if unknown)."""
     for cls in HARNESS_ADAPTERS:
         if cls.name == name:

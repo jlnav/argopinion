@@ -5,7 +5,7 @@
   source of truth for its own fields, matched per normalized id scoped to the model's backend.
 
 Benchmark scores in the bundled file come from BenchLM (https://benchlm.ai), licensed
-CC BY-NC 4.0 ("Data from BenchLM.ai"); see ``data/BENCHLM_NOTICE.md``.
+CC BY-NC 4.0 ("Data from BenchLM.ai")``.
 """
 from __future__ import annotations
 
@@ -180,5 +180,3 @@ def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
         if priority is not _UNSET:
             m.priority = priority
     return models
-
-

@@ -95,8 +95,8 @@ def test_get_adapter(monkeypatch):
         h.get_adapter("pi")
 
 
-def test_pi_not_registered():
-    assert "pi" not in h.adapter_names()
+def test_pi_registered():
+    assert "pi" in h.adapter_names()
 
 
 class _Tiny(JsonHarnessBase):

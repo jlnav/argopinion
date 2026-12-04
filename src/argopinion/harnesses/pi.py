@@ -1,35 +1,435 @@
-"""pi.dev adapter (future; not registered in HARNESS_ADAPTERS) — ~/.config/pi/config.toml (TODO: confirm path vs ~/.pi/).
+"""pi.dev adapter — ``~/.pi/agent/models.json``.
 
-TODO: confirm pi's config schema and provider stanza format; decide between
-direct OpenAI-compatible wiring vs routing through the LiteLLM proxy.
+Manages ``models.json`` in the pi agent directory (``~/.pi/agent`` or
+``$PI_CODING_AGENT_DIR``). Each provider is keyed by ``Endpoint.opencode_id``
+(``argo``, ``alcf-inference-<cluster>``, ``asksage-openai``,
+``asksage-anthropic``) — the same managed set as the maki/opencode adapters.
+Unmanaged providers (openrouter, etc.) are never touched.
 
-README contract identical to other harnesses: detect / preview / sync (atomic
-+ backup) / test_call / models_config_entry.
+File is JSONC (comments/trailing commas allowed) and is rewritten as plain JSON
+only when something actually changes. ``providers`` holds the provider map; the
+top-level ``$schema`` is preserved when present.
+
+- ``render(None)`` (sync): add recommended, tool-capable catalog models missing
+  from managed provider blocks that already exist; existing entries untouched;
+  models no longer in catalog are recorded in ``last_removed`` and deleted with
+  ``prune=True``; managed entries not sync-eligible are deleted with
+  ``prune_nonrecommended=True``.
+- ``render(sel)`` (swap): ensure the provider block + model entry exist, then
+  update ``settings.json`` ``defaultProvider``/``defaultModel`` so ``current()``
+  reflects the selection (pi's model picker stores its default there). Secrets
+  are never inlined (``!argopinion secret get <backend>``).
+
+Direct OpenAI-compatible wiring is used (not the LiteLLM proxy).
 """
 
 from __future__ import annotations
 
+import copy
+import os
+import shutil
+import sys
 from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, Any
 
-from .base import HarnessStatus, SyncResult, TestResult
+from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
+from ..utils.fs import loads_jsonc
+from .base import (
+    HarnessStatus,
+    IncompatibleSelection,
+    JsonHarnessBase,
+    Selection,
+    TestResult,
+    is_syncable_model,
+)
+
+if TYPE_CHECKING:
+    from ..data.catalog import Catalog
+    from ..providers.base import ModelInfo
 
 
-class PiHarness:
+def _pi_agent_dir() -> Path:
+    env = os.environ.get("PI_CODING_AGENT_DIR")
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / ".pi" / "agent"
+
+
+def _models_path() -> Path:
+    return _pi_agent_dir() / "models.json"
+
+
+def _settings_path() -> Path:
+    return _pi_agent_dir() / "settings.json"
+
+
+def _protocols(m: ModelInfo) -> list[str]:
+    md = m.metadata or {}
+    protos = md.get("protocols") or md.get("api_protocols")
+    if isinstance(protos, (list, tuple)):
+        return [str(p) for p in protos]
+    if m.variant in ("openai", "anthropic"):
+        return [m.variant]
+    for suffix in ("openai", "anthropic"):
+        if m.provider == f"asksage-{suffix}":
+            return [suffix]
+    return ["openai"]
+
+
+def _backend_of(m: ModelInfo) -> str:
+    return m.provider.split("-", 1)[0]
+
+
+def _belongs_cluster(m: ModelInfo, cluster: str | None) -> bool:
+    c = m.cluster or (m.provider.split("-", 1)[1] if "-" in m.provider else None)
+    return c == cluster
+
+
+def _belongs(m: ModelInfo, ep: Endpoint) -> bool:
+    if _backend_of(m) != ep.backend:
+        return False
+    if ep.backend == "alcf":
+        return _belongs_cluster(m, ep.cluster)
+    if ep.backend == "asksage":
+        return ep.protocol in _protocols(m)
+    return True
+
+
+def _api_for(ep: Endpoint) -> str:
+    if ep.protocol == "anthropic":
+        return "anthropic-messages"
+    return "openai-completions"
+
+
+def _base_url_for(ep: Endpoint) -> str:
+    if ep.protocol == "anthropic":
+        return ep.anthropic_base or ep.opencode_base
+    return ep.openai_base or ep.opencode_base
+
+
+def _provider_label(ep: Endpoint) -> str:
+    if ep.backend == "argo":
+        return "Argo"
+    if ep.backend == "alcf":
+        return f"ALCF {(ep.cluster or '').capitalize()}".strip()
+    if ep.opencode_id == "asksage-openai":
+        return "AskSage OpenAI"
+    if ep.opencode_id == "asksage-anthropic":
+        return "AskSage Anthropic"
+    return ep.opencode_id
+
+
+def _argo_username() -> str | None:
+    try:
+        from ..config import load_settings
+        name = load_settings().argo_username
+        if name:
+            return name
+    except Exception:  # noqa: BLE001, S110 - fall back to token resolution
+        pass
+    from ..utils.secrets import resolve_token
+    return resolve_token("argo")
+
+
+def _api_key_for(ep: Endpoint) -> str:
+    exe = shutil.which("argopinion") or str(Path(sys.argv[0]).resolve())
+    return f"!{exe} secret get {ep.backend}"
+
+
+def _model_entry(m: ModelInfo | None, model_id: str) -> dict[str, Any]:
+    entry: dict[str, Any] = {"id": model_id}
+    if m is not None:
+        if m.display_name and m.display_name != model_id:
+            entry["name"] = m.display_name
+        if m.context_length:
+            entry["contextWindow"] = m.context_length
+        if m.supports_vision:
+            entry["input"] = ["text", "image"]
+        if m.metadata and m.metadata.get("reasoning"):
+            entry["reasoning"] = True
+    return entry
+
+
+class PiHarness(JsonHarnessBase):
     name = "pi"
-    config_paths: ClassVar[list[Path]] = [Path.home() / ".config" / "pi" / "config.toml"]
+    binary = "pi"
+
+    def __init__(self, prune: bool = False, force: bool = False, prune_nonrecommended: bool = False) -> None:
+        self.prune = prune
+        self.force = force
+        self.prune_nonrecommended = prune_nonrecommended
+        self.last_removed: list[str] = []
+
+    @property
+    def config_path(self) -> Path:
+        return _models_path()
+
+    @property
+    def config_paths(self) -> list[Path]:
+        return [self.config_path]
+
+    def _read(self) -> dict:
+        path = self.config_path
+        if not path.exists():
+            return {}
+        text = path.read_text(encoding="utf-8")
+        if not text.strip():
+            return {}
+        try:
+            data = loads_jsonc(text)
+        except ValueError as e:
+            raise ValueError(f"invalid JSON in {path}: {e}") from e
+        if not isinstance(data, dict):
+            raise ValueError(f"expected a JSON object at top level of {path}")  # noqa: TRY004
+        return data
+
+    def _read_settings(self) -> dict:
+        path = _settings_path()
+        if not path.exists():
+            return {}
+        text = path.read_text(encoding="utf-8")
+        if not text.strip():
+            return {}
+        try:
+            data = loads_jsonc(text)
+        except ValueError as e:
+            raise ValueError(f"invalid JSON in {path}: {e}") from e
+        if not isinstance(data, dict):
+            raise ValueError(f"expected a JSON object at top level of {path}")  # noqa: TRY004
+        return data
+
+    @staticmethod
+    def _new_provider_block(ep: Endpoint) -> dict[str, Any]:
+        block: dict[str, Any] = {
+            "name": _provider_label(ep),
+            "baseUrl": _base_url_for(ep),
+            "api": _api_for(ep),
+            "apiKey": _api_key_for(ep),
+        }
+        if ep.backend == "argo" and not _argo_username():
+            raise IncompatibleSelection("Argo username unknown; run `argopinion connect argo` first.")
+        block["models"] = []
+        return block
 
     def detect(self) -> HarnessStatus:
-        raise NotImplementedError
+        path = self.config_path
+        agent_dir = _pi_agent_dir()
+        installed = agent_dir.is_dir() or bool(self.binary and shutil.which(self.binary))
+        error = None
+        if path.exists():
+            try:
+                self._read()
+            except Exception as e:  # noqa: BLE001
+                error = f"parse error: {e}"
+        # also surface settings.json parse errors
+        if error is None and _settings_path().exists():
+            try:
+                self._read_settings()
+            except Exception as e:  # noqa: BLE001
+                error = f"parse error: {e}"
+        return HarnessStatus(self.name, installed, path.exists(), self.config_paths, error)
 
-    def preview(self) -> str:
-        raise NotImplementedError
+    def current(self) -> Selection | None:
+        self._current_endpoint = None  # type: ignore[attr-defined]
+        ep = self._endpoint_from_settings()
+        if ep is None:
+            return None
+        try:
+            model_id = self._read_settings().get("defaultModel")
+        except Exception:  # noqa: BLE001
+            return None
+        if not isinstance(model_id, str) or not model_id:
+            return None
+        self._current_endpoint = ep  # type: ignore[attr-defined]
+        return Selection(backend=ep.backend, model=model_id, cluster=ep.cluster)
 
-    def sync(self, dry_run: bool = False) -> SyncResult:
-        raise NotImplementedError
+    def _endpoint_from_settings(self) -> Endpoint | None:
+        try:
+            provider_id = self._read_settings().get("defaultProvider")
+        except Exception:  # noqa: BLE001
+            return None
+        if not isinstance(provider_id, str) or not provider_id:
+            return None
+        return endpoint_by_opencode_id(provider_id)
+
+    def render(self, sel: Selection | None, catalog: Catalog) -> dict:
+        data = copy.deepcopy(self._read())
+        providers = data.get("providers")
+        if providers is not None and not isinstance(providers, dict):
+            raise ValueError(f"expected 'providers' in {self.config_path} to be a JSON object, got {type(providers).__name__}")
+        if providers is None:
+            providers = {}
+        models = catalog.all_models()
+        self.last_removed = []
+
+        if sel is None:
+            if "providers" not in data:
+                return data
+            for ep in ENDPOINTS.values():
+                block = providers.get(ep.opencode_id)
+                if not isinstance(block, dict):
+                    continue
+                matching = [m for m in models if _belongs(m, ep)]
+                if not matching:
+                    continue
+                cat = {m.id: m for m in matching}
+                syncable = {m.id for m in matching if is_syncable_model(m)}
+                existing = block.get("models")
+                if not isinstance(existing, list):
+                    existing = []
+                    block["models"] = existing
+                existing_ids = {e.get("id") for e in existing if isinstance(e, dict) and isinstance(e.get("id"), str)}
+                for model_id, m in cat.items():
+                    if model_id in syncable and model_id not in existing_ids:
+                        existing.append(_model_entry(m, model_id))
+                        existing_ids.add(model_id)
+                for entry in list(existing):
+                    mid: str | None = entry.get("id") if isinstance(entry, dict) else None
+                    if not isinstance(mid, str):
+                        continue
+                    if mid not in cat:
+                        self.last_removed.append(f"{ep.opencode_id}/{mid}")
+                        if self.prune:
+                            existing.remove(entry)
+                        continue
+                    if mid not in syncable and self.prune_nonrecommended:
+                        self.last_removed.append(f"{ep.opencode_id}/{mid}")
+                        existing.remove(entry)
+                # preserve block even if empty
+            data["providers"] = providers
+            return data
+
+        # swap
+        backend_models = [m for m in models if _backend_of(m) == sel.backend and (sel.backend != "alcf" or _belongs_cluster(m, sel.cluster))]
+        info = next((m for m in backend_models if m.id == sel.model), None)
+        if info is None and not self.force:
+            raise IncompatibleSelection(
+                f"Model {sel.model!r} not in catalog for {sel.backend}"
+                f"{'/' + sel.cluster if sel.cluster else ''}; use --force to override."
+            )
+        protocol = "openai"
+        if sel.backend == "asksage" and info is not None and "openai" not in _protocols(info):
+            protocol = "anthropic"
+        try:
+            ep = endpoint_for(sel.backend, sel.cluster, protocol=protocol)
+        except ValueError as e:
+            raise IncompatibleSelection(str(e)) from e
+        block = providers.get(ep.opencode_id)
+        if not isinstance(block, dict):
+            block = self._new_provider_block(ep)
+            providers[ep.opencode_id] = block
+        models_list = block.get("models")
+        if not isinstance(models_list, list):
+            models_list = []
+            block["models"] = models_list
+        if not any(isinstance(e, dict) and e.get("id") == sel.model for e in models_list):
+            models_list.append(_model_entry(info, sel.model))
+        data["providers"] = providers
+        # settings.json update is handled as side-effect in sync(); render stays pure
+        # stash selection for sync() to persist defaultProvider/defaultModel
+        self._pending_selection = sel  # type: ignore[attr-defined]
+        self._pending_provider_id = ep.opencode_id  # type: ignore[attr-defined]
+        return data
+
+    def _write_settings(self, sel: Selection) -> None:
+        from ..utils.fs import atomic_write as fs_atomic_write
+        path = _settings_path()
+        try:
+            existing = self._read_settings()
+        except Exception:  # noqa: BLE001
+            existing = {}
+        # deep-copy to avoid mutating caller's dict if _read_settings returned mutable
+        new_settings = copy.deepcopy(existing)
+        pending = getattr(self, "_pending_provider_id", None)
+        if not isinstance(pending, str) or not pending:
+            raise ValueError("render() did not record the target provider; refusing to guess defaultProvider")
+        provider_id = pending
+        new_settings["defaultProvider"] = provider_id
+        new_settings["defaultModel"] = sel.model
+        # write only if changed
+        import json
+        old_text = path.read_text(encoding="utf-8") if path.exists() else ""
+        new_text = json.dumps(new_settings, indent=2, ensure_ascii=False) + "\n" if new_settings else "{}\n"
+        # use atomic_write without backup for settings (backup is for models.json only via base.sync)
+        # but we still want atomic write
+        if old_text != new_text:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fs_atomic_write(path, new_text, backup=True)
+
+    def sync(self, sel: Selection | None, catalog: Catalog, dry_run: bool = False):
+        for attr in ("_pending_selection", "_pending_provider_id"):
+            if hasattr(self, attr):
+                delattr(self, attr)
+        result = super().sync(sel, catalog, dry_run=dry_run)
+        if sel is not None and not dry_run:
+            try:
+                self._write_settings(sel)
+            except Exception as e:  # noqa: BLE001
+                result.error = f"{result.error}; settings.json: {e}" if result.error else f"settings.json: {e}"
+        for attr in ("_pending_selection", "_pending_provider_id"):
+            if hasattr(self, attr):
+                delattr(self, attr)
+        return result
+
+    def check_warnings(self, catalog: Catalog) -> list[str]:
+        try:
+            data = self._read()
+        except Exception:  # noqa: BLE001
+            return []
+        providers = data.get("providers", {})
+        if not isinstance(providers, dict):
+            return []
+        models = catalog.all_models()
+        warnings: list[str] = []
+        for ep in ENDPOINTS.values():
+            block = providers.get(ep.opencode_id)
+            existing = block.get("models") if isinstance(block, dict) else None
+            if not isinstance(existing, list):
+                continue
+            matching = {m.id: m for m in models if _belongs(m, ep)}
+            stale = [e.get("id") for e in existing if isinstance(e, dict) and isinstance(e.get("id"), str) and e.get("id") in matching and not is_syncable_model(matching[e.get("id")])]  # type: ignore[index]
+            if stale and not self.prune_nonrecommended:
+                warnings.append(
+                    f"{self.name} ({ep.opencode_id}): {len(stale)} managed model(s) are not recommended/tool-capable; "
+                    "use --prune-nonrecommended to remove them"
+                )
+        return warnings
+
+    def removed_models(self, catalog: Catalog) -> list[str]:
+        self.render(None, catalog)
+        return list(self.last_removed)
 
     def test_call(self) -> TestResult:
-        raise NotImplementedError
+        from ..services.probe import probe_anthropic, probe_openai
+        from ..utils.secrets import resolve_token
 
-    def models_config_entry(self) -> dict:
-        raise NotImplementedError
+        sel = self.current()
+        endpoint: Endpoint | None = getattr(self, "_current_endpoint", None)
+        if sel is None:
+            try:
+                data = self._read()
+                providers = data.get("providers", {}) if isinstance(data.get("providers"), dict) else {}
+                for ep in ENDPOINTS.values():
+                    block = providers.get(ep.opencode_id)
+                    if not isinstance(block, dict):
+                        continue
+                    ml = block.get("models")
+                    if isinstance(ml, list) and ml:
+                        first = next((e.get("id") for e in ml if isinstance(e, dict) and isinstance(e.get("id"), str)), None)
+                        if first:
+                            sel = Selection(backend=ep.backend, model=first, cluster=ep.cluster)
+                            endpoint = ep
+                            break
+            except Exception:  # noqa: BLE001, S110
+                pass
+            if sel is None:
+                return TestResult(self.name, False, detail="no argopinion-managed model configured")
+        if endpoint is None:
+            endpoint = self._endpoint_from_settings()
+        if endpoint is None:
+            return TestResult(self.name, False, detail="could not resolve provider for configured default")
+        token = resolve_token(endpoint.backend)  # type: ignore[arg-type]
+        if endpoint.protocol == "anthropic":
+            base = (_base_url_for(endpoint) or "").rstrip("/").removesuffix("/v1")
+            return probe_anthropic(base, token, sel.model, auth_style=endpoint.auth_style, harness=self.name, backend=endpoint.backend)
+        return probe_openai(_base_url_for(endpoint), token, sel.model, auth_style=endpoint.auth_style, harness=self.name, backend=endpoint.backend)

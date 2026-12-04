@@ -43,7 +43,7 @@ _INLINE_LIST_RE = re.compile(r'("(?:[^"\\]|\\.)*")\s*:\s*(\[[^\[\]{}\n]*\])')
 # key looks like an auth token / API key / secret / password. Used to scrub diffs so
 # removed (or context) lines never print live credentials.
 _SECRET_ASSIGN_RE = re.compile(
-    r"(?P<key>\"?[A-Za-z0-9_.\-]*(?:AUTH_TOKEN|API_KEY|SECRET|PASSWORD)[A-Za-z0-9_.\-]*\"?)"
+    r"(?P<key>\"?[A-Za-z0-9_.\-]*(?:AUTH_TOKEN|API[_-]?KEY|SECRET|PASSWORD)[A-Za-z0-9_.\-]*\"?)"
     r"(?P<sep>\s*[:=]\s*)"
     r"(?P<value>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|[^,\n}\]#]+)",
     re.IGNORECASE,
