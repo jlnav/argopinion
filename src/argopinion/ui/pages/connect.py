@@ -70,12 +70,12 @@ def _asksage_card() -> ui.input:
         ui.label("AskSage").classes("text-lg font-semibold")
         ui.label(
             "API key, stored securely. Never shown again after saving."
-        ).classes("text-xs text-grey-7")
+        ).classes("text-s text-grey-7")
         with ui.row().classes("items-center gap-1"):
-            ui.label("For an API key, go to").classes("text-xs text-grey-7")
-            ui.link("chat.asksage.anl.gov", "https://chat.asksage.anl.gov/login", new_tab=True).classes("text-xs")
-            ui.label("→ sign in, click your Account (bottom left), then Settings → API keys.").classes("text-xs text-grey-7")
-        ui.label("Note the Org contact to request increased tokens, models, and other privileges.").classes("text-xs text-grey-7")
+            ui.label("For an API key, go to").classes("text-s text-grey-7")
+            ui.link("chat.asksage.anl.gov", "https://chat.asksage.anl.gov/login", new_tab=True).classes("text-s")
+            ui.label("→ sign in, click your Account (bottom left), then Settings → API keys.").classes("text-s text-grey-7")
+        ui.label("Note the Org contact to request increased tokens, models, and other privileges.").classes("text-s text-grey-7")
         key_input = password_input("AskSage API key", placeholder="Paste your key…")
         result_box = ui.column().classes("w-full")
 
@@ -121,10 +121,10 @@ def _alcf_card(settings: config.Settings) -> ui.select:
 
         ui.button("Connect", icon="dns", on_click=connect).props("color=primary")
         with ui.column().classes("gap-0"):
-            ui.label("Not connected? In a terminal:").classes("text-xs text-grey-7 font-medium")
-            ui.label("1.  alcf-tokens login inference        # opens Globus in your browser").classes("text-xs text-grey-7 font-mono")
-            ui.label("2.  alcf-tokens test-token inference   # verify").classes("text-xs text-grey-7 font-mono")
-            ui.label("3.  come back here and click Connect").classes("text-xs text-grey-7")
+            ui.label("Not connected? In a terminal:").classes("text-s text-grey-7 font-medium")
+            ui.label("alcf-tokens login inference").classes("text-s text-grey-7 font-mono")
+            ui.label("alcf-tokens test-token inference   # verify").classes("text-s text-grey-7 font-mono")
+            ui.label("Come back here and click Connect").classes("text-s text-grey-7")
     return cluster
 
 

@@ -877,5 +877,5 @@ def harnesses_page() -> None:
     catalog = _fresh_catalog()
     with frame("Harnesses", active="harnesses"):
         refresh_holder: dict = {}
-        _switcher_section(catalog, refresh_holder)
         _sync_center_section(refresh_holder)
+        _switcher_section(catalog, refresh_holder)
