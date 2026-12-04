@@ -1633,6 +1633,18 @@
       "priority": 2,
       "score": null,
       "released": null
+    },
+    "gemini25pro": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 2.5 Pro",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
     }
   }
 }

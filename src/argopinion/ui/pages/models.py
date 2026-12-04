@@ -377,13 +377,17 @@ def _open_detail(
             except Exception as exc:  # noqa: BLE001
                 ui.notify(f"Could not update curation: {exc}", type="negative", multi_line=True)
 
-        with ui.row().classes("w-full gap-2"):
-            if model.recommended is not True:
-                ui.button("★ Recommend", icon="star", on_click=lambda: _do_toggle(True)).props("unelevated color=amber")
-                ui.label("Adds/updates model_meta.json and surfaces it in default views + harness sync.").classes("text-xs text-grey-6 self-center")
-            else:
+        with ui.row().classes("w-full gap-2 flex-wrap"):
+            if model.recommended is True:
                 ui.button("Remove recommendation", icon="block", on_click=lambda: _do_toggle(False)).props("outline color=grey")
                 ui.label("Sets recommended=false — hides from default views until Show all.").classes("text-xs text-grey-6 self-center")
+            elif model.recommended is None:
+                ui.button("★ Recommend", icon="star", on_click=lambda: _do_toggle(True)).props("unelevated color=amber")
+                ui.button("Dismiss", icon="visibility_off", on_click=lambda: _do_toggle(False)).props("outline color=grey")
+                ui.label("Recommend keeps it curated; Dismiss hides it (recommended=false).").classes("text-xs text-grey-6 self-center")
+            else:
+                ui.button("★ Recommend", icon="star", on_click=lambda: _do_toggle(True)).props("unelevated color=amber")
+                ui.label("Restores to recommended — shows in default views + harness sync.").classes("text-xs text-grey-6 self-center")
 
         with ui.grid(columns=3).classes("w-full gap-x-6 gap-y-3"):
             for label, value in model_card.detail_fields(model):
