@@ -1,12 +1,12 @@
 # argopinion
 
-> **Status:** Working today: `connect`, `status`, `models`, `secret get`, and `harnesses` for **Claude Code, opencode, maki, and pi**. The NiceGUI dashboard launches via `argopinion` / `argopinion start`. **Not implemented yet (stubs):** `recommend`, `doctor`, and the LiteLLM `proxy`. They print "not implemented yet" and exit 2. Sections marked **Planned** are design spec, not current behavior. See `PROGRESS.md` for slice status.
-
 An ANL AI/model guide and utility.
 
-Combines information, recommendations, and updates for ANL AI models from multiple backends — **Argo, AskSage, and ALCF** (clusters `sophia`, `metis`, `minerva`, `tara`) — into one unified interface.
+Connect and switch ANL models and services without manually adjusting files or variables.
+Easily swap backends, sync harnesses, and compare cost/performance.
 
-> **Goal:** Beginners can connect and use ANL models without knowing which backend to use. Power users can swap backends, sync harnesses, and optimize cost/performance in one click.
+Combines information, recommendations, and updates for ANL AI models from multiple backends:
+**Argo, AskSage, and ALCF** (clusters `sophia`, `metis`, `minerva`, `tara`).
 
 ## Installation
 
@@ -15,9 +15,68 @@ git clone https://github.com/jlnav/argopinion && cd argopinion
 pip install -e .            # or, for development: pixi install -e dev
 ```
 
-Requires Python >= 3.11. Installing the package provides two equivalent entry points: `argopinion` and the short alias `ao` (e.g. `ao status` ≡ `argopinion status`). It also installs `alcf-tokens`, which handles ALCF login.
+Requires Python >= 3.11. Provides two equivalent entry points:
+`argopinion` and the short alias `ao` (e.g. `ao status` ≡ `argopinion status`). Also
+installs `alcf-tokens` for ALCF login.
 
-## Quick Start: first run
+## Quick Start:
+
+### Start Argopinion
+
+```bash
+ao
+NiceGUI ready to go on http://127.0.0.1:7777
+```
+
+Click or copy/paste the link into a browser. Click **CONNECT** on the left side.
+
+### 1. Connect to an AI provider
+
+New users should start with **Argo**. Click CONNECT on the Argo box. Enter
+your ANL username. Click CONNECT again to save.
+
+### 2. Connect Harnesses
+
+Detects local harnesses like Claude Code and OpenCode. Prepares them
+for syncing with the connected AI providers.
+
+a. Click **HARNESSES** on the left side.
+
+b. In the Sync Center, click SCAN. click SAVE.
+
+### 3. Sync Harnesses
+
+In the Sync Center, click SYNC ALL.
+
+There may be no updates, in which case SYNC NOW will not continue.
+
+## CONNECT (AI Providers)
+
+### Argo
+
+> ANL's primary AI source. Must be on the ANL internal network.
+
+Enter your ANL username. Click CONNECT.
+
+### AskSage
+
+> Limited usage for a smaller selection of proprietary models.
+
+Follow the listed directions to enter your API key.
+
+### ALCF Inference
+
+> Unlimited usage for western open models.
+
+> *Must reauthenticate every few days.*
+
+In a terminal, type: `alcf-tokens login inference`
+
+Back on the webpage, click CONNECT.
+
+<!--## HARNESSES-->
+
+<!--## Advanced: Command-line interface
 
 ```bash
 # 1. Connect the backends you have access to
@@ -36,16 +95,8 @@ argopinion harnesses sync               # preview diff → confirm → write (wi
 argopinion harnesses swap --harness opencode --backend alcf --cluster minerva --model muse-spark-bf16
 ```
 
-Or run `argopinion` (no arguments) to do the same in the dashboard at `http://127.0.0.1:7777`: **Connect → Models → Harnesses (Sync All / Default Model Switcher)**.
-
-> **Credentials at runtime.** argopinion never writes secrets into harness configs.
->
-> - **opencode** and **maki** reference environment variables: `ALCF_INFERENCE_API_KEY` for ALCF and `ASKSAGE_API_KEY` for AskSage. Set them in the shell that launches the tool, e.g. `export ALCF_INFERENCE_API_KEY="$(argopinion secret get alcf)"`. ALCF tokens are short-lived, so re-export after logging in again.
-> - **Claude Code** (`apiKeyHelper`) and **pi** (`!argopinion secret get …`) call argopinion themselves and always get a fresh credential.
-> - Argo's "key" is your ANL username, not a secret.
-
----
-
+----->
+<!--
 ## Usage — Dashboard
 
 The dashboard has five tabs: Overview, Connect, Models, Harnesses, Recommend (stub). The **CLI mirror** block under each section is the headless equivalent.
@@ -217,4 +268,4 @@ argopinion recommend chat "best ALCF model for code review?"
 | Know strongest models + ALCF "good" models | **Models → Sort/Compare + ★/🆕 badges + curated priority** | ✓ (no pricing data; "Newest" planned) |
 | Don't want to compare manually | **Add Best** + **Recommend wizard/chat/cost calculator** | Planned |
 
----
+----->

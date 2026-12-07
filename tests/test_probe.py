@@ -85,18 +85,33 @@ def test_responses_success():
 
 
 @responses.activate
-def test_anthropic_empty_content_is_failure():
+def test_anthropic_max_tokens_without_text_is_success():
     responses.post("https://gw.example/v1/messages", json={"content": [], "stop_reason": "max_tokens"})
+    r = probe_anthropic("https://gw.example", "user", "m")
+    assert r.ok and "max_tokens" in r.detail
+
+
+@responses.activate
+def test_anthropic_empty_content_without_stop_reason_is_failure():
+    responses.post("https://gw.example/v1/messages", json={"content": []})
     r = probe_anthropic("https://gw.example", "user", "m")
     assert not r.ok and "empty response" in r.detail
 
 
 @responses.activate
-def test_openai_empty_completion_is_failure():
+def test_openai_length_without_text_is_success():
     responses.post("https://o.example/v1/chat/completions",
                    json={"choices": [{"message": {"content": ""}, "finish_reason": "length"}]})
     r = probe_openai("https://o.example/v1", TOKEN, "gpt")
-    assert not r.ok and "empty completion" in r.detail and "length" in r.detail
+    assert r.ok and "length limit" in r.detail
+
+
+@responses.activate
+def test_openai_empty_completion_without_finish_reason_is_failure():
+    responses.post("https://o.example/v1/chat/completions",
+                   json={"choices": [{"message": {"content": ""}}]})
+    r = probe_openai("https://o.example/v1", TOKEN, "gpt")
+    assert not r.ok and "empty completion" in r.detail
 
 
 @responses.activate

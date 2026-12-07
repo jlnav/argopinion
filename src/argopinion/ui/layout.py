@@ -15,8 +15,8 @@ from .format import status_color, status_label
 NAV_ITEMS = (
     ("Overview", "/"),
     ("Connect", "/connect"),
-    ("Models", "/models"),
     ("Harnesses", "/harnesses"),
+    ("Models", "/models"),
     ("Recommend", "/recommend"),
 )
 

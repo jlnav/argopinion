@@ -100,6 +100,9 @@ def probe_anthropic(
     text = _anthropic_text(data)
     if not text.strip():
         reason = data.get("stop_reason") if isinstance(data, dict) else None
+        if reason == "max_tokens":
+            return TestResult(harness, True, latency_ms=latency, detail="request accepted (no text before max_tokens)",
+                              backend=backend, model=model)
         detail = f"empty response (stop_reason={reason})" if reason else "empty response"
         return TestResult(harness, False, detail=detail, backend=backend, model=model)
     return TestResult(harness, True, latency_ms=latency, detail=_redact(_ok_detail(text), token),
@@ -139,6 +142,9 @@ def probe_openai(
                 if isinstance(choice, dict) and choice.get("finish_reason"):
                     finish = choice["finish_reason"]
                     break
+        if finish == "length":
+            return TestResult(harness, True, latency_ms=latency, detail="request accepted (no text before length limit)",
+                              backend=backend, model=model)
         detail = f"empty completion (finish_reason={finish})" if finish else "empty completion"
         return TestResult(harness, False, detail=detail, backend=backend, model=model)
     return TestResult(harness, True, latency_ms=latency, detail=_redact(_ok_detail(text), token),
