@@ -3,7 +3,7 @@
 Easy model updates and swaps for ANL AI (Argo, AskSage, ALCF).
 
 Connect and switch models and services without manually adjusting files or variables.
-Easily swap backend URLs, sync harnesses, and compare cost/performance without swapping between half a dozen config files.
+Easily sync harnesses and compare cost/performance.
 
 Combines information, recommendations, and updates for ANL AI models from multiple backends:
 **Argo, AskSage, and ALCF** (clusters `sophia`, `metis`, `minerva`, `tara`).
