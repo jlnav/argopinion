@@ -13,7 +13,7 @@ from nicegui import run, ui
 
 from ... import config
 from ...providers.alcf import ALCF_CLUSTERS
-from ...services.connect import connect_alcf, connect_all, connect_argo, connect_asksage
+from ...services.connect import connect_alcf, connect_argo, connect_asksage
 from ..components.key_form import password_input, show_result
 from ..layout import frame
 
@@ -156,56 +156,14 @@ def _enabled_providers_card(settings: config.Settings, settings_error: str | Non
             ui.label("None — nothing enabled in config yet.").classes("text-sm text-grey-7")
 
 
-
-def _connect_all_card(argo: ui.input, asksage: ui.input, alcf: ui.select) -> None:
-    with ui.card().classes("p-4 gap-2 w-full"):
-        ui.label("Connect all providers").classes("text-lg font-semibold")
-        ui.label(
-            "Connects to each provider above."
-        ).classes("text-xs text-grey-7")
-        results_box = ui.column().classes("w-full gap-1")
-
-        async def connect_everything() -> None:
-            results_box.clear()
-            results = await run.io_bound(
-                connect_all,
-                _cluster_arg(alcf.value),
-                argo_username=argo.value or None,
-                asksage_key=asksage.value or None,
-            )
-            if results is None:
-                return
-            with results_box:
-                for name, result in results.items():
-                    icon = "check_circle" if result.ok else "error"
-                    color = "text-green-8" if result.ok else "text-red-8"
-                    with ui.row().classes("items-center gap-2 no-wrap"):
-                        ui.icon(icon).classes(color)
-                        ui.label(f"{name}: {result.message}").classes(f"text-sm {color}")
-            if results.get("asksage") and results["asksage"].ok:
-                asksage.value = ""
-            ok_count = sum(1 for r in results.values() if r.ok)
-            if ok_count == len(results):
-                ui.notify("All providers connected.", type="positive")
-            else:
-                ui.notify(
-                    f"{ok_count}/{len(results)} providers connected — see details above.",
-                    type="warning",
-                    multi_line=True,
-                )
-
-        ui.button("Connect All", icon="key", on_click=connect_everything).props("color=primary")
-
-
 @ui.page("/connect")
 def connect_page() -> None:
     settings, settings_error = _load_settings()
     with frame("Connect", active="connect"):
         if settings_error:
             ui.label(settings_error).classes("text-xs text-amber-8")
-        argo = _argo_card(settings)
-        asksage = _asksage_card()
-        alcf = _alcf_card(settings)
-        _connect_all_card(argo, asksage, alcf)
+        _argo_card(settings)
+        _asksage_card()
+        _alcf_card(settings)
         _proxy_placeholder()
         _enabled_providers_card(settings, settings_error)

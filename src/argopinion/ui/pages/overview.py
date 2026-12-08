@@ -146,10 +146,6 @@ def overview_page() -> None:
                 _provider_card(name, pc)
 
         with ui.row().classes("gap-2 w-full"):
-            ui.button(
-                "Connect All", icon="key", on_click=lambda: ui.navigate.to("/connect")
-            ).props("color=primary")
-
             async def refresh() -> None:
                 button.props("loading")
                 try:

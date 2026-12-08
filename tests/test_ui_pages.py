@@ -82,7 +82,7 @@ def claude_home(isolated_home):
 async def test_every_page_renders_with_empty_cache(isolated_home):
     async with user_simulation() as user:
         _register_pages()
-        for path, text in [("/", "Overview"), ("/connect", "Connect all providers"),
+        for path, text in [("/", "Overview"), ("/connect", "Currently enabled providers"),
                            ("/models", "No models saved yet"), ("/harnesses", "Default Model Switcher"),
                            ("/recommend", "not implemented")]:
             await user.open(path)
@@ -95,7 +95,6 @@ async def test_every_page_renders_with_empty_cache(isolated_home):
         ("/", "Refresh Catalog"),
         ("/models", "Refresh"),
         ("/connect", "Validate & Save"),
-        ("/connect", "Connect All"),
         ("/harnesses", "Preview"),
         ("/harnesses", "Apply"),
         ("/harnesses", "Scan"),

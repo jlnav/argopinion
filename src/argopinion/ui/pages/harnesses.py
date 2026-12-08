@@ -7,7 +7,7 @@ without ``metadata['anthropic_ok']`` are marked in the picker, flagged with a
 warning, and refused by the adapter — there is deliberately no force option here.
 
 Section B (Sync Center): registry list (enable/disable), Scan for new harnesses,
-Check for Updates (dry-run diffs), Sync All (two opt-in prune switches, both off by
+Preview Updates (dry-run diffs), Sync All (two opt-in prune switches, both off by
 default) and Undo Last Sync. Every mutating action goes through a confirm dialog;
 writes always record a timestamped ``.bak`` backup, which is shown afterwards.
 
@@ -676,7 +676,7 @@ def _sync_center_section(refresh_holder: dict) -> None:
                 except Exception:  # noqa: BLE001
                     currents[item.name] = None
         with ui.dialog() as dialog, ui.card().classes("w-full max-w-4xl"):
-            ui.label("Check for Updates").classes("text-lg font-semibold")
+            ui.label("Preview Updates").classes("text-lg font-semibold")
             ui.label("Dry run — nothing is written.").classes("text-xs text-grey-7")
             for item in plan.items:
                 summary = _plan_summary_line(item)
@@ -856,8 +856,8 @@ def _sync_center_section(refresh_holder: dict) -> None:
         with ui.row().classes("w-full items-center gap-2 flex-wrap"):
             ui.label("Sync Center").classes("text-lg font-semibold")
             ui.space()
-            scan_btn = ui.button("Scan", icon="manage_search", on_click=on_scan).props("flat")
-            ui.button("Check for Updates", icon="difference", on_click=on_check_updates).props("flat")
+            scan_btn = ui.button("Scan for Harnesses", icon="manage_search", on_click=on_scan).props("flat")
+            ui.button("Preview Updates", icon="difference", on_click=on_check_updates).props("flat")
             ui.button("Sync All", icon="sync", on_click=on_sync_all).props("flat color=primary")
             ui.button("Undo Last Sync", icon="undo", on_click=on_undo).props("flat color=warning")
         ui.label(
