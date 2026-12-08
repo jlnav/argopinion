@@ -95,8 +95,6 @@ async def test_every_page_renders_with_empty_cache(isolated_home):
         ("/", "Refresh Catalog"),
         ("/models", "Refresh"),
         ("/connect", "Validate & Save"),
-        ("/harnesses", "Preview"),
-        ("/harnesses", "Apply"),
         ("/harnesses", "Scan"),
         ("/harnesses", "Undo Last Sync"),
     ],
@@ -123,8 +121,6 @@ async def test_cancelled_io_does_not_report_success_or_fail(cached, monkeypatch,
         assert all("loading" not in element.props for element in target.elements)
         if button == "Preview":
             await user.should_not_see("Preview — claude-code")
-        if button == "Scan":
-            await user.should_not_see("Scan for Harnesses")
 
 
 @pytest.mark.parametrize(

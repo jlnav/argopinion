@@ -148,6 +148,7 @@ class SyncResult:
     diff: str = ""
     removed_models: list[str] = field(default_factory=list)
     written_path: Path | None = None
+    extra_writes: list[tuple[Path, Path | None]] = field(default_factory=list)  # (path, backup) beyond the first
 
 
 @dataclass

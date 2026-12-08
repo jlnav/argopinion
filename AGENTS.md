@@ -82,6 +82,7 @@ Each harness adapter implements `render(sel, catalog) -> dict` (the new config) 
   - Model must be in the catalog unless `--force`.
   - Create the block if missing, add the model entry if missing, set the default.
   - maki: exactly one managed block has `default_model`; clear it from the others.
+  - pi: the default lives in a second file. `preview()`/`sync()` cover `models.json` **and** `settings.json` (`defaultProvider`/`defaultModel`), each written only if changed, each with its own backup. A swap whose model entry already exists still updates the default; it says "nothing to do" only when both files already match. `config_paths` lists both, and `SyncResult.extra_writes` records the second write so Undo restores both (`propagate._record_sync` stores it as `extra` in the history entry). Sync-all never touches `settings.json`.
   - claude-code: blocks non-Anthropic-protocol models unless `--force`. Sets `apiKeyHelper = argopinion secret get <backend>`, never an inline key.
 - **Secrets in configs** are references, never values: opencode `{env:VAR}`, maki `api_key_env = "VAR"`. Exception: Argo, whose "key" is the ANL username, not a secret.
 - **Formatting.** opencode is JSONC on read (comments and trailing commas allowed) and is rewritten as plain JSON only if something changed. It uses whichever of `provider`/`providers` already exists. maki is TOML via `tomllib` + `tomli_w`.

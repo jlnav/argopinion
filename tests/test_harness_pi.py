@@ -129,17 +129,108 @@ def test_swap_anthropic_provider_selection(pi_home):
     assert settings["defaultProvider"] == "asksage-anthropic"
 
 
-def test_settings_written_even_when_models_unchanged(pi_home):
+def _settings(pi_home) -> dict:
+    return json.loads((pi_home / "settings.json").read_text())
+
+
+def test_swap_updates_default_when_model_entry_already_exists(pi_home):
     h = PiHarness()
     sel = Selection(backend="argo", model="gpt-new", cluster=None)
-    first = h.sync(sel, _catalog())
-    assert first.updated
-    (pi_home / "settings.json").write_text("{}\n")
-    second = h.sync(sel, _catalog())
-    assert not second.updated
-    settings = json.loads((pi_home / "settings.json").read_text())
-    assert settings["defaultProvider"] == "argo"
-    assert settings["defaultModel"] == "gpt-new"
+    assert h.sync(sel, _catalog()).updated
+    models_before = _models_path(pi_home).read_bytes()
+    (pi_home / "settings.json").write_text(json.dumps({"keep": 1, "defaultProvider": "other", "defaultModel": "x"}))
+    assert "settings.json" in h.preview(sel, _catalog())
+    res = h.sync(sel, _catalog())
+    assert res.updated and "settings.json" in res.diff
+    assert _models_path(pi_home).read_bytes() == models_before
+    assert _settings(pi_home) == {"keep": 1, "defaultProvider": "argo", "defaultModel": "gpt-new"}
+    assert [p.name for p, _ in res.extra_writes] + [res.written_path.name] == ["settings.json"]
+
+
+def test_swap_noop_when_both_files_already_match(pi_home):
+    h = PiHarness()
+    sel = Selection(backend="argo", model="gpt-new", cluster=None)
+    h.sync(sel, _catalog())
+    before = (_models_path(pi_home).read_bytes(), (pi_home / "settings.json").read_bytes())
+    assert h.preview(sel, _catalog()) == ""
+    res = h.sync(sel, _catalog())
+    assert not res.updated and not res.diff and res.error is None
+    assert before == (_models_path(pi_home).read_bytes(), (pi_home / "settings.json").read_bytes())
+
+
+def test_swap_fresh_config_writes_both_files_with_extra_write(pi_home):
+    res = PiHarness().sync(Selection(backend="argo", model="gpt-new"), _catalog())
+    assert res.updated and res.written_path == _models_path(pi_home)
+    assert [p for p, _ in res.extra_writes] == [pi_home / "settings.json"]
+    assert _settings(pi_home) == {"defaultProvider": "argo", "defaultModel": "gpt-new"}
+
+
+def test_swap_preview_matches_sync_and_models_json_has_no_marker(pi_home):
+    h = PiHarness()
+    sel = Selection(backend="alcf", model="meta-llama/Llama-3.3-70B-Instruct", cluster="sophia")
+    diff = h.preview(sel, _catalog())
+    assert str(_models_path(pi_home)) in diff and str(pi_home / "settings.json") in diff
+    assert h.sync(sel, _catalog()).diff == diff
+    assert "_argopinion" not in _models_path(pi_home).read_text()
+
+
+def test_dry_run_swap_writes_nothing(pi_home):
+    res = PiHarness().sync(Selection(backend="argo", model="gpt-new"), _catalog(), dry_run=True)
+    assert not res.updated and res.diff
+    assert not _models_path(pi_home).exists() and not (pi_home / "settings.json").exists()
+
+
+def test_sync_all_leaves_settings_json_alone(pi_home):
+    (pi_home / "settings.json").write_text('{"defaultProvider": "x", "defaultModel": "y"}\n')
+    before = (pi_home / "settings.json").read_bytes()
+    assert PiHarness().sync(None, _catalog()).updated
+    assert (pi_home / "settings.json").read_bytes() == before
+
+
+def test_config_paths_include_settings_json(pi_home):
+    assert PiHarness().config_paths == [pi_home / "models.json", pi_home / "settings.json"]
+
+
+def test_undo_restores_both_pi_files(isolated_home, tmp_path, monkeypatch):
+    from argopinion.services import propagate
+
+    agent = tmp_path / "agent"
+    agent.mkdir()
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(agent))
+    monkeypatch.setenv("ANLAI_ARGO_USER", "testuser")
+    models_orig = '{"providers": {"openrouter": {"models": []}}}\n'
+    settings_orig = '{"theme": "dark"}\n'
+    (agent / "models.json").write_text(models_orig)
+    (agent / "settings.json").write_text(settings_orig)
+    sel = Selection(backend="argo", model="gpt-new")
+    plan = propagate.build_plan(["pi"], sel, catalog=_catalog())
+    assert plan.items[0].error is None
+    assert propagate.apply(plan)[0].updated
+    assert _settings(agent)["defaultModel"] == "gpt-new"
+    out = propagate.undo_last_sync("pi")
+    assert {p.name for _, p, _ in out if p} == {"models.json", "settings.json"}
+    assert (agent / "models.json").read_text() == models_orig
+    assert (agent / "settings.json").read_text() == settings_orig
+
+
+def test_undo_removes_both_files_created_by_fresh_swap(isolated_home, tmp_path, monkeypatch):
+    from argopinion.services import propagate
+
+    agent = tmp_path / "agent"
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(agent))
+    monkeypatch.setenv("ANLAI_ARGO_USER", "testuser")
+    plan = propagate.build_plan(["pi"], Selection(backend="argo", model="gpt-new"), catalog=_catalog())
+    assert propagate.apply(plan)[0].updated
+    propagate.undo_last_sync("pi")
+    assert not (agent / "models.json").exists() and not (agent / "settings.json").exists()
+
+
+def test_sync_all_fresh_install_skips_when_nothing_to_add(isolated_home, tmp_path, monkeypatch):
+    from argopinion.services import propagate
+
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path / "agent"))
+    plan = propagate.build_plan(["pi"], None, catalog=Catalog(providers={}), dry_run=True)
+    assert plan.items[0].skipped and "nothing to add" in plan.items[0].skipped
 
 
 def test_settings_backup_created(pi_home):

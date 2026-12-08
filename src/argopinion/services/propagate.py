@@ -152,14 +152,12 @@ def build_plan(
         item.source_hashes = _hash_paths(getattr(item.adapter, "config_paths", []) or [])
         try:
             if sel is None:
-                missing = [p for p in item.adapter.config_paths if not Path(p).exists()]
+                primary = getattr(item.adapter, "config_path", None)
+                primaries = [primary] if primary is not None else list(item.adapter.config_paths)
+                missing = [p for p in primaries if not Path(p).exists()]
                 # A fresh install: sync may create the file, but only if it has
                 # something to put in it (claude-code sync never does).
-                if (
-                    missing
-                    and len(missing) == len(item.adapter.config_paths)
-                    and not item.adapter.render(None, catalog)
-                ):
+                if missing and len(missing) == len(primaries) and not item.adapter.render(None, catalog):
                     item.skipped = f"no config at {missing[0]} and nothing to add"
                     item.notes = format_sync_notes(list(getattr(item.adapter, "last_notes", []) or []))
                     continue
@@ -202,6 +200,12 @@ def _record_sync(
         entry["path"] = str(written_path)
     if target is not None:
         entry["target"] = target
+    extras = [
+        {k: v for k, v in (("path", str(path)), ("backup", str(bak) if bak else None), ("target", targets.get(str(path)))) if v}
+        for path, bak in result.extra_writes
+    ]
+    if extras:
+        entry["extra"] = extras
     harness_registry.upsert_entry(
         registry,
         name,
@@ -354,6 +358,14 @@ def undo_last_sync(harness: str | None = None) -> list[tuple[str, Path | None, s
                 name, path, entry.get("backup"), entry.get("target")
             )
             out.append((restored_name, restored_path, message))
+            for extra in entry.get("extra") or []:
+                if not isinstance(extra, dict) or not extra.get("path"):
+                    continue
+                _, e_path, e_msg, e_ok = _restore_one(
+                    name, Path(extra["path"]), extra.get("backup"), extra.get("target")
+                )
+                out.append((name, e_path, e_msg))
+                success = success and e_ok
             if success:
                 restored_ids.add(id(entry))
                 _clear_last_backup(registry, name)

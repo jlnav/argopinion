@@ -15,10 +15,14 @@ top-level ``$schema`` is preserved when present.
   models no longer in catalog are recorded in ``last_removed`` and deleted with
   ``prune=True``; managed entries not sync-eligible are deleted with
   ``prune_nonrecommended=True``.
-- ``render(sel)`` (swap): ensure the provider block + model entry exist, then
-  update ``settings.json`` ``defaultProvider``/``defaultModel`` so ``current()``
-  reflects the selection (pi's model picker stores its default there). Secrets
-  are never inlined (``!argopinion secret get <backend>``).
+- ``render(sel)`` (swap): ensure the provider block + model entry exist in
+  ``models.json``. pi's startup default lives in a second file, so ``preview()`` and
+  ``sync()`` also compute ``settings.json`` ``defaultProvider``/``defaultModel`` and
+  include both files in the diff. Each file is written (with its own backup) only if
+  it changed, so a swap whose model entry already exists still updates the default.
+  ``config_paths`` lists both files; ``SyncResult.extra_writes`` carries the second
+  write so Undo restores both. Sync-all never touches ``settings.json``. Secrets are
+  never inlined (``!argopinion secret get <backend>``).
 
 Direct OpenAI-compatible wiring is used (not the LiteLLM proxy).
 """
@@ -33,7 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
-from ..utils.fs import loads_jsonc
+from ..utils.fs import atomic_write, loads_jsonc, unified_diff
 from .base import (
     NOTE_NO_MODELS,
     NOTE_NO_SYNCABLE,
@@ -42,8 +46,10 @@ from .base import (
     IncompatibleSelection,
     JsonHarnessBase,
     Selection,
+    SyncResult,
     TestResult,
     is_syncable_model,
+    redact_diff,
 )
 
 if TYPE_CHECKING:
@@ -170,7 +176,7 @@ class PiHarness(JsonHarnessBase):
 
     @property
     def config_paths(self) -> list[Path]:
-        return [self.config_path]
+        return [self.config_path, _settings_path()]
 
     def _read(self) -> dict:
         path = self.config_path
@@ -313,20 +319,7 @@ class PiHarness(JsonHarnessBase):
             return data
 
         # swap
-        backend_models = [m for m in models if _backend_of(m) == sel.backend and (sel.backend != "alcf" or _belongs_cluster(m, sel.cluster))]
-        info = next((m for m in backend_models if m.id == sel.model), None)
-        if info is None and not self.force:
-            raise IncompatibleSelection(
-                f"Model {sel.model!r} not in catalog for {sel.backend}"
-                f"{'/' + sel.cluster if sel.cluster else ''}; use --force to override."
-            )
-        protocol = "openai"
-        if sel.backend == "asksage" and info is not None and "openai" not in _protocols(info):
-            protocol = "anthropic"
-        try:
-            ep = endpoint_for(sel.backend, sel.cluster, protocol=protocol)
-        except ValueError as e:
-            raise IncompatibleSelection(str(e)) from e
+        ep, info = self._resolve_swap(sel, models)
         block = providers.get(ep.opencode_id)
         if not isinstance(block, dict):
             block = self._new_provider_block(ep)
@@ -338,51 +331,79 @@ class PiHarness(JsonHarnessBase):
         if not any(isinstance(e, dict) and e.get("id") == sel.model for e in models_list):
             models_list.append(_model_entry(info, sel.model))
         data["providers"] = providers
-        # settings.json update is handled as side-effect in sync(); render stays pure
-        # stash selection for sync() to persist defaultProvider/defaultModel
-        self._pending_selection = sel  # type: ignore[attr-defined]
-        self._pending_provider_id = ep.opencode_id  # type: ignore[attr-defined]
         return data
 
-    def _write_settings(self, sel: Selection) -> None:
-        from ..utils.fs import atomic_write as fs_atomic_write
-        path = _settings_path()
+    def _resolve_swap(self, sel: Selection, models: list[ModelInfo]) -> tuple[Endpoint, ModelInfo | None]:
+        backend_models = [
+            m for m in models
+            if _backend_of(m) == sel.backend and (sel.backend != "alcf" or _belongs_cluster(m, sel.cluster))
+        ]
+        info = next((m for m in backend_models if m.id == sel.model), None)
+        if info is None and not self.force:
+            raise IncompatibleSelection(
+                f"Model {sel.model!r} not in catalog for {sel.backend}"
+                f"{'/' + sel.cluster if sel.cluster else ''}; use --force to override."
+            )
+        protocol = "openai"
+        if sel.backend == "asksage" and info is not None and "openai" not in _protocols(info):
+            protocol = "anthropic"
         try:
-            existing = self._read_settings()
-        except Exception:  # noqa: BLE001
-            existing = {}
-        # deep-copy to avoid mutating caller's dict if _read_settings returned mutable
-        new_settings = copy.deepcopy(existing)
-        pending = getattr(self, "_pending_provider_id", None)
-        if not isinstance(pending, str) or not pending:
-            raise ValueError("render() did not record the target provider; refusing to guess defaultProvider")
-        provider_id = pending
-        new_settings["defaultProvider"] = provider_id
-        new_settings["defaultModel"] = sel.model
-        # write only if changed
-        import json
-        old_text = path.read_text(encoding="utf-8") if path.exists() else ""
-        new_text = json.dumps(new_settings, indent=2, ensure_ascii=False) + "\n" if new_settings else "{}\n"
-        # use atomic_write without backup for settings (backup is for models.json only via base.sync)
-        # but we still want atomic write
-        if old_text != new_text:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            fs_atomic_write(path, new_text, backup=True)
+            return endpoint_for(sel.backend, sel.cluster, protocol=protocol), info
+        except ValueError as e:
+            raise IncompatibleSelection(str(e)) from e
 
-    def sync(self, sel: Selection | None, catalog: Catalog, dry_run: bool = False):
-        for attr in ("_pending_selection", "_pending_provider_id"):
-            if hasattr(self, attr):
-                delattr(self, attr)
-        result = super().sync(sel, catalog, dry_run=dry_run)
-        if sel is not None and not dry_run:
+    def _raw_settings(self) -> str:
+        path = _settings_path()
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def _new_settings_text(self, sel: Selection, catalog: Catalog) -> str:
+        ep, _ = self._resolve_swap(sel, catalog.all_models())
+        existing = self._read_settings()
+        raw = self._raw_settings()
+        if existing.get("defaultProvider") == ep.opencode_id and existing.get("defaultModel") == sel.model:
+            return raw
+        updated = copy.deepcopy(existing)
+        updated["defaultProvider"] = ep.opencode_id
+        updated["defaultModel"] = sel.model
+        return self._dump(updated, raw)
+
+    def preview(self, sel: Selection | None, catalog: Catalog) -> str:
+        diff = super().preview(sel, catalog)
+        if sel is None:
+            return diff
+        settings_diff = redact_diff(
+            unified_diff(self._raw_settings(), self._new_settings_text(sel, catalog), _settings_path())
+        )
+        return diff + settings_diff
+
+    def sync(self, sel: Selection | None, catalog: Catalog, dry_run: bool = False) -> SyncResult:
+        if sel is None:
+            return super().sync(sel, catalog, dry_run=dry_run)
+        files = [
+            (self.config_path, self._raw(), self._new_text(sel, catalog)),
+            (_settings_path(), self._raw_settings(), self._new_settings_text(sel, catalog)),
+        ]
+        changed = [(path, old, new) for path, old, new in files if old != new]
+        diff = "".join(redact_diff(unified_diff(old, new, path)) for path, old, new in changed)
+        if not changed:
+            return SyncResult(self.name, updated=False)
+        if dry_run:
+            return SyncResult(self.name, updated=False, diff=diff)
+        writes: list[tuple[Path, Path | None]] = []
+        error: str | None = None
+        for path, _old, new in changed:
             try:
-                self._write_settings(sel)
+                writes.append((path, atomic_write(path, new, backup=True)))
             except Exception as e:  # noqa: BLE001
-                result.error = f"{result.error}; settings.json: {e}" if result.error else f"settings.json: {e}"
-        for attr in ("_pending_selection", "_pending_provider_id"):
-            if hasattr(self, attr):
-                delattr(self, attr)
-        return result
+                error = f"{path.name}: {e}"
+                break
+        if not writes:
+            return SyncResult(self.name, updated=False, diff=diff, error=error)
+        (first_path, first_backup), extra = writes[0], writes[1:]
+        return SyncResult(
+            self.name, updated=True, backup_path=first_backup, diff=diff, written_path=first_path,
+            error=error, extra_writes=extra,
+        )
 
     def check_warnings(self, catalog: Catalog) -> list[str]:
         try:
