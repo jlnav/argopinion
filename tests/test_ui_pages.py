@@ -247,6 +247,54 @@ async def test_write_io_bound_reraises_cancel_and_accepts_empty_results(cached, 
             assert await harnesses._write_io_bound("Undo", list) is None
 
 
+async def test_sync_all_pi_prune_nonrecommended(cached, isolated_home, monkeypatch):
+    from nicegui import ui
+
+    from argopinion.harnesses import save_registry
+
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(isolated_home / "pi"))
+    models_path = isolated_home / "pi" / "models.json"
+    models_path.parent.mkdir()
+    initial = {
+        "providers": {
+            "argo": {"models": [{"id": "claudesonnet55"}, {"id": "gpt4o"}]},
+            "unmanaged": {"models": [{"id": "keep"}]},
+        },
+    }
+    models_path.write_text(json.dumps(initial), encoding="utf-8")
+    save_registry({"harnesses": [{"name": "pi", "enabled": True}]})
+    cached.providers = {"argo": cached.providers["argo"]}
+    cached.providers["argo"].models = [m for m in cached.providers["argo"].models
+                                        if m.id in {"claudesonnet55", "gpt4o"}]
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        monkeypatch.setattr(harnesses, "_fresh_catalog", lambda: cached)
+        await user.open("/harnesses")
+        user.find(kind=ui.button, content="Sync All").click()
+        await user.should_see("pi: nothing to add")
+        (button,) = user.find(kind=ui.button, content="Sync now").elements
+        assert not button.enabled
+        assert json.loads(models_path.read_text(encoding="utf-8")) == initial
+
+        user.find(kind=ui.checkbox, content="prune non-recommended/non-tool-capable managed models").click()
+        for _ in range(100):
+            if button.enabled:
+                break
+            await asyncio.sleep(0.01)
+        assert button.enabled, "pruning should enable Sync now after the preview updates"
+        await user.should_see("argo/gpt4o is outside the sync set; see the diff for planned changes")
+        await user.should_not_see("argo/gpt4o is no longer offered")
+        assert json.loads(models_path.read_text(encoding="utf-8")) == initial
+        user.find(kind=ui.button, content="Sync now").click()
+        await user.should_see("Sync results")
+        result = json.loads(models_path.read_text(encoding="utf-8"))
+        assert result["providers"]["argo"]["models"] == [{"id": "claudesonnet55"}]
+        assert result["providers"]["unmanaged"] == initial["providers"]["unmanaged"]
+
+
 async def test_cancelled_sync_preview_cannot_apply(cached, monkeypatch):
     from nicegui import run, ui
 

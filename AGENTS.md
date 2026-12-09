@@ -73,8 +73,9 @@ Each harness adapter implements `render(sel, catalog) -> dict` (the new config) 
   - If the managed block doesn't exist yet and there are syncable models, **create it** (opencode, maki, pi). This is how a fresh config gets populated.
   - Skip endpoints with zero catalog models (not connected or offline). Don't treat that as "all removed".
   - Skip Argo when the username is unknown (`IncompatibleSelection`).
-  - Never set the default model. Never delete unless `--prune` (gone from catalog) or `--prune-nonrecommended`.
+  - Never set the default model. Never delete unless `--prune` (gone from catalog) or `--prune-nonrecommended`. The planner passes both options to opencode, maki, and pi for CLI and UI sync.
   - Running it twice must not change the file (the bytes stay identical).
+  - Affected models in previews may be missing or non-syncable and may be retained or pruned; inspect the diff for planned changes.
   - Every skipped endpoint records a reason in `adapter.last_notes` (`NOTE_NO_MODELS` / `NOTE_NO_SYNCABLE` / `NOTE_NO_USERNAME` in `harnesses/base.py`). `propagate.build_plan` turns these into `HarnessPlan.notes` with `format_sync_notes`, and the CLI and Sync Center show them as `ℹ` lines. If notes exist, the result says "nothing to add", never "up to date". A new adapter with a model list must fill `last_notes` too.
   - With no config file, sync creates one only when `render(None)` returns something non-empty. Otherwise the item is skipped and the notes explain why. `render(None)` must return `{}` for a missing file when it has nothing to add (don't write an empty `{"provider": {}}`).
   - `claude-code` sync is a no-op. It has no model list, only a selected model.

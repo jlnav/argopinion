@@ -8,8 +8,9 @@ warning, and refused by the adapter — there is deliberately no force option he
 
 Section B (Sync Center): registry list (enable/disable), Scan for new harnesses,
 Preview Updates (dry-run diffs), Sync All (two opt-in prune switches, both off by
-default) and Undo Last Sync. Every mutating action goes through a confirm dialog;
-writes always record a timestamped ``.bak`` backup, which is shown afterwards.
+default) and Undo Last Sync. Affected models are reported without implying they
+are retained or removed; the diff shows the planned changes. Every mutating action
+goes through a confirm dialog; writes record a timestamped ``.bak`` backup.
 
 Nothing on this page hits the network at load time; test calls and catalog refresh
 only happen on explicit user clicks.
@@ -169,7 +170,7 @@ def _warning_lines(container, warnings: list[str], removed: list[str]) -> None:
             ui.label(f"⚠ {warning}").classes("text-xs text-orange-9")
     for model_id in removed:
         with container:
-            ui.label(f"⚠ {model_id} is no longer offered by its backend — not removed (enable “prune models no longer offered” to remove it)").classes("text-xs text-orange-9")
+            ui.label(f"⚠ {model_id} is outside the sync set; see the diff for planned changes").classes("text-xs text-orange-9")
 
 
 def _note_lines(container, notes: list[str]) -> None:

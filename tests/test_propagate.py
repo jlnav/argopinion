@@ -427,6 +427,73 @@ def test_sync_that_writes_omits_not_connected_noise_but_keeps_actionable_notes(m
     assert any(n.startswith("argo: Argo username unknown") for n in item.notes)
 
 
+@pytest.mark.parametrize(
+    ("prune", "prune_nonrecommended"),
+    [(False, False), (True, False), (False, True), (True, True)],
+)
+def test_pi_prune_through_plan_and_apply(tmp_path, monkeypatch, capsys, prune, prune_nonrecommended):
+    from argopinion.cli import _print_plan
+
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(tmp_path))
+    path = tmp_path / "models.json"
+    settings = tmp_path / "settings.json"
+    original = {
+        "custom": {"keep": True},
+        "providers": {
+            "alcf-inference-sophia": {
+                "api": "openai-completions",
+                "custom": "keep",
+                "models": [
+                    {"id": "keep", "name": "Customized"},
+                    {"id": "gone"},
+                    {"id": "not-recommended"},
+                    {"id": "new-arrival"},
+                    {"id": "no-tools"},
+                ],
+            },
+            "alcf-inference-metis": {"models": [{"id": "offline"}]},
+            "other": {"models": [{"id": "gone"}, {"id": "not-recommended"}], "custom": [1, 2]},
+        },
+    }
+    path.write_text(json.dumps(original), encoding="utf-8")
+    settings.write_text('{"defaultProvider": "other", "defaultModel": "gone"}', encoding="utf-8")
+    before = path.read_bytes()
+    settings_before = settings.read_bytes()
+    cat = Catalog(providers={"alcf": ProviderCatalog(models=[
+        ModelInfo("keep", "Keep", "alcf", cluster="sophia", supports_tools=True, recommended=True),
+        ModelInfo("not-recommended", "Not Recommended", "alcf", cluster="sophia",
+                  supports_tools=True, recommended=False),
+        ModelInfo("new-arrival", "New Arrival", "alcf", cluster="sophia",
+                  supports_tools=True, recommended=None),
+        ModelInfo("no-tools", "No Tools", "alcf", cluster="sophia",
+                  supports_tools=False, recommended=True),
+    ])})
+    removed = ({"gone"} if prune else set()) | (
+        {"not-recommended", "new-arrival", "no-tools"} if prune_nonrecommended else set()
+    )
+
+    plan = propagate.build_plan(["pi"], catalog=cat, prune=prune, prune_nonrecommended=prune_nonrecommended)
+    item = plan.items[0]
+    assert item.error is None and item.skipped is None
+    assert path.read_bytes() == before
+    assert settings.read_bytes() == settings_before
+    _print_plan(plan)
+    output = capsys.readouterr().out
+    assert "alcf-inference-sophia/gone is outside the sync set; see the diff for planned changes" in output
+    assert "use --prune for missing models" not in output
+    results = propagate.apply(plan)
+    assert len(results) == 1 and results[0].error is None
+    assert plan.has_changes == bool(removed)
+    assert bool(item.diff) == bool(removed)
+    assert set(item.removed) == {f"alcf-inference-sophia/{mid}" for mid in removed | {"gone"}}
+    assert results[0].updated == bool(removed)
+    expected = json.loads(json.dumps(original))
+    models = expected["providers"]["alcf-inference-sophia"]["models"]
+    expected["providers"]["alcf-inference-sophia"]["models"] = [m for m in models if m["id"] not in removed]
+    assert json.loads(path.read_text(encoding="utf-8")) == expected
+    assert settings.read_bytes() == settings_before
+
+
 def test_cli_sync_prints_notes_instead_of_up_to_date(monkeypatch):
     from click.testing import CliRunner
 

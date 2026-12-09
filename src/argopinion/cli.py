@@ -18,7 +18,7 @@ README is the spec. Command overview (maps to dashboard tabs where noted):
 
     argopinion harnesses scan        → Harnesses tab (Scan for Harnesses)
     argopinion harnesses check       → Harnesses tab (Check for Updates, preview diff)
-    argopinion harnesses sync [--dry-run] [--test] [--prune]
+    argopinion harnesses sync [--dry-run] [--test] [--prune] [--prune-nonrecommended]
                                      → Harnesses tab (Sync All, +Test After Sync)
     argopinion harnesses swap --harness H --backend B --model M [--cluster C]
                                      → Harnesses tab (Active Harness Switcher → Apply)
@@ -602,7 +602,7 @@ def _print_plan(plan: propagate.PropagationPlan) -> None:
         for note in item.notes:
             click.echo(f"  ℹ {note}")
         for mid in item.removed:
-            click.echo(f"  ⚠ {item.name}: {mid} is outside the sync set (use --prune for missing models or --prune-nonrecommended for non-recommended/non-tool models)")
+            click.echo(f"  ⚠ {item.name}: {mid} is outside the sync set; see the diff for planned changes")
         for w in item.warnings:
             click.echo(f"  ⚠ {w}")
 

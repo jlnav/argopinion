@@ -3,7 +3,7 @@
 README spec (Harnesses tab — Sync Center):
 - Preview first: ``build_plan(dry_run=True)`` returns a PropagationPlan whose
   per-harness ``preview()`` output is a unified diff — "Check for Updates"
-  never writes.
+  never writes. Prune options are passed to opencode, maki, and pi.
 - ``apply(plan)`` delegates to each adapter's ``sync()`` (atomic writes +
   timestamped ``<name>.bak.<YYYYMMDD-HHMMSS>`` backups) and records
   ``last_sync``/``last_backup`` per harness plus a top-level
@@ -82,9 +82,9 @@ def _adapter_class(name: str) -> harness_registry.HarnessAdapterClass:
 
 def _make_adapter(name: str, *, prune: bool, force: bool, prune_nonrecommended: bool = False) -> Any:
     cls = _adapter_class(name)
-    if name in ("opencode", "maki"):
+    if name in ("opencode", "maki", "pi"):
         configurable_cls = cast(
-            type[harness_registry.OpenCodeHarness] | type[harness_registry.MakiHarness], cls
+            type[harness_registry.OpenCodeHarness] | type[harness_registry.MakiHarness] | type[harness_registry.PiHarness], cls
         )
         return configurable_cls(prune=prune, force=force, prune_nonrecommended=prune_nonrecommended)
     if name == "claude-code":
