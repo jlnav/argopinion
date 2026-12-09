@@ -1046,7 +1046,7 @@
       "backends": [
         "asksage"
       ],
-      "recommended": true,
+      "recommended": false,
       "score": 60.3
     },
     "gpt-5.6-luna-gov": {
@@ -1118,7 +1118,7 @@
       "backends": [
         "asksage"
       ],
-      "recommended": true,
+      "recommended": false,
       "score": 66.0
     },
     "gpt-5.6-terra-gov": {
@@ -1348,7 +1348,7 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true,
+      "recommended": false,
       "priority": 6,
       "score": 48.1
     },
@@ -1639,6 +1639,522 @@
         "argo"
       ],
       "display_name": "Gemini 2.5 Pro",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gemini25flash": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 2.5 Flash",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "claudehaiku45": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Haiku 4.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gemini31flashlite": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 3.1 Flash Lite",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "claudeopus41": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Opus 4.1",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "claudeopus45": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Opus 4.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gemini35flash": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 3.5 Flash",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "claudeopus46": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Opus 4.6",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt4o": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-4o",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt41": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-4.1",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt41nano": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-4.1-nano",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt41mini": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-4.1-mini",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gemini4neon": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 4 Neon",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": true
+    },
+    "gemini35flashlite": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 3.5 Flash Lite",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gemini36flash": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 3.6 Flash",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "claudeopus47": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Opus 4.7",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt5": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt54nano": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5.4-nano",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gemini4hydrogen": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 4 Hydrogen",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": true
+    },
+    "gpt51": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5.1",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt52": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5.2",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt5nano": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5-nano",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt62astra": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-6.2 Astra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": true
+    },
+    "gpt5mini": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5-mini",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gemini37flash": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 3.7 Flash",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gemini4carbon": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Gemini 4 Carbon",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": true
+    },
+    "claudeopus48": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Opus 4.8",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt54": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5.4",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt54mini": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5.4-mini",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt62sol": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-6.2 Sol",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": true
+    },
+    "gpt6astra": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-6 Astra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": true
+    },
+    "gpto1": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "o1",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpto3mini": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "o3-mini",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpto3": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "o3",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt6sol": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-6 Sol",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": true
+    },
+    "gpto4mini": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "o4-mini",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt56terra": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5.6 Terra",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt56sol": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5.6 Sol",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt56luna": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5.6 Luna",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "gpt55": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "GPT-5.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "claudeopus5": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Opus 5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "claudesonnet45": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Sonnet 4.5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "claudesonnet5": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Sonnet 5",
+      "released": null,
+      "price_in": null,
+      "price_out": null,
+      "score": null,
+      "context_length": null,
+      "recommended": false
+    },
+    "claudesonnet46": {
+      "backends": [
+        "argo"
+      ],
+      "display_name": "Claude Sonnet 4.6",
       "released": null,
       "price_in": null,
       "price_out": null,
