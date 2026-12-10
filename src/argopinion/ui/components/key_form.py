@@ -79,5 +79,5 @@ def show_result(container: ui.element, result: ConnectResult) -> None:
     if ok:
         with container:
             ui.label("Open Models → Refresh to load the latest models into the catalog.").classes(
-                "text-sm text-grey-7"
+                "text-sm text-green-7"
             )
