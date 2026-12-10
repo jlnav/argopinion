@@ -467,7 +467,7 @@
       "backends": [
         "asksage"
       ],
-      "recommended": true,
+      "recommended": false,
       "score": 61
     },
     "claude-sonnet-5-5-gov": {
@@ -551,7 +551,7 @@
       "backends": [
         "argo"
       ],
-      "recommended": true,
+      "recommended": false,
       "score": 67.9
     },
     "gemini4argon": {
@@ -768,7 +768,7 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true,
+      "recommended": false,
       "score": 37.5
     },
     "google/gemma-4-31B-it": {
@@ -806,7 +806,7 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true,
+      "recommended": false,
       "score": 33.8
     },
     "gpt-4.1": {
@@ -1286,7 +1286,7 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true,
+      "recommended": false,
       "priority": 5,
       "score": 36.8
     },
@@ -1299,7 +1299,7 @@
       "backends": [
         "argo"
       ],
-      "recommended": true,
+      "recommended": false,
       "score": 81
     },
     "gpt61terra": {
@@ -1581,7 +1581,7 @@
       "backends": [
         "alcf"
       ],
-      "recommended": true,
+      "recommended": false,
       "priority": 5,
       "score": 36.8
     },
@@ -2004,7 +2004,7 @@
       "price_out": null,
       "score": 83.8,
       "context_length": null,
-      "recommended": true
+      "recommended": false
     },
     "gpto1": {
       "backends": [
@@ -2052,7 +2052,7 @@
       "price_out": null,
       "score": 73.8,
       "context_length": null,
-      "recommended": true
+      "recommended": false
     },
     "gpto4mini": {
       "backends": [
