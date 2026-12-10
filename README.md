@@ -42,13 +42,15 @@ for syncing with the connected AI providers.
 
 a. Click **HARNESSES** on the left side.
 
-b. In the Sync Center, click SCAN. click SAVE.
+b. In the Sync Center, click **SCAN FOR HARNESSES**. click **SAVE**.
 
 ### 3. Sync Harnesses
 
-In the Sync Center, click SYNC ALL.
+> Backups of configuration files are **ALWAYS** made before adjusting.
 
-There may be no updates, in which case SYNC NOW will not continue.
+In the Sync Center, click **SYNC ALL**.
+
+There may be no updates, in which case **SYNC ALL** won't be selectable.
 
 ## CONNECT (AI Providers)
 
