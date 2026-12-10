@@ -1,6 +1,7 @@
 """Connect page — per-provider credential setup.
 
 Network calls happen only inside button handlers, always via ``run.io_bound``.
+Successful saves show guidance to refresh the catalog; connecting does not refresh it.
 Secrets (AskSage key, ALCF token) are never prefilled, logged, or echoed;
 the ALCF token lives in alcf-tokens and is never handled here.
 """

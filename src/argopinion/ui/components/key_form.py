@@ -67,7 +67,7 @@ def password_input(label: str, *, placeholder: str = "") -> ui.input:
 
 
 def show_result(container: ui.element, result: ConnectResult) -> None:
-    """Render a ConnectResult-like object (ok/message) inline, green or red."""
+    """Render connection feedback and catalog refresh guidance after a successful save."""
     ok = bool(getattr(result, "ok", False))
     message = str(getattr(result, "message", "unknown result"))
     color = "text-green-8" if ok else "text-red-8"
@@ -76,3 +76,8 @@ def show_result(container: ui.element, result: ConnectResult) -> None:
     with container, ui.row().classes("items-center gap-2 no-wrap"):
         ui.icon(icon).classes(color)
         ui.label(message).classes(f"text-sm {color}")
+    if ok:
+        with container:
+            ui.label("Open Models → Refresh to load the latest models into the catalog.").classes(
+                "text-sm text-grey-7"
+            )

@@ -112,6 +112,8 @@ Solves: *"It's hard to connect to non-Argo free sources and know which account t
 | **ALCF → Connect** | Uses the token from `alcf-tokens` (you run `alcf-tokens login inference` in a terminal first; the page shows the steps). A cluster dropdown picks one cluster or all of them. |
 | **Connect All** | Walks through Argo → AskSage → ALCF. |
 
+After saving a connection in the dashboard, open **Models → Refresh** to load its models into the catalog. Connecting does not refresh it automatically.
+
 Backends at a glance: Argo (ANL gateway), AskSage (free, limited tokens), ALCF (free, unlimited tokens, models vary by cluster and some may be cold or offline).
 
 CLI mirror:

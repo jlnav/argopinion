@@ -87,6 +87,43 @@ def claude_home(isolated_home):
 # ------------------------------------------------------------------ render
 
 
+@pytest.mark.parametrize("provider", ["argo", "asksage", "alcf"])
+@pytest.mark.parametrize("outcome", ["success", "unreachable", "failure", "cancelled"])
+async def test_connect_refresh_guidance(isolated_home, monkeypatch, provider, outcome):
+    from nicegui import run, ui
+
+    from argopinion.services.connect import ConnectResult
+
+    async with user_simulation() as user:
+        _register_pages()
+        await user.open("/connect")
+        called = asyncio.Event()
+
+        async def connect_result(*args, **kwargs):
+            called.set()
+            if outcome == "cancelled":
+                return None
+            return ConnectResult(provider, outcome != "failure", "connection result", reachable=outcome == "success")
+
+        monkeypatch.setattr(run, "io_bound", connect_result)
+        if provider == "asksage":
+            user.find(kind=ui.button, content="Validate & Save").click()
+        else:
+            target = user.find(kind=ui.button, content="Connect")
+            target.elements = {button for button in target.elements if button.props.get("icon") == (
+                "login" if provider == "argo" else "dns"
+            )}
+            assert len(target.elements) == 1
+            target.click()
+        await asyncio.wait_for(called.wait(), timeout=1)
+        if outcome in ("success", "unreachable"):
+            await user.should_see("Open Models → Refresh to load the latest models into the catalog.")
+        else:
+            if outcome == "failure":
+                await user.should_see("connection result")
+            await user.should_not_see("Open Models → Refresh to load the latest models into the catalog.")
+
+
 async def test_every_page_renders_with_empty_cache(isolated_home):
     async with user_simulation() as user:
         _register_pages()

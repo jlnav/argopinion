@@ -92,6 +92,8 @@ Each harness adapter implements `render(sel, catalog) -> dict` (the new config) 
 
 ## 6. Providers and catalog: known traps
 
+- Dashboard provider connections do not refresh the catalog. Successful saves show inline guidance to use Models → Refresh, including when credentials were saved while unreachable; failures do not show it.
+
 - **Argo `/models` is misleading.** `internal_id` is the real model id (`id` is a label). `created` is the same for every model, so it's discarded. `providers/argo.py` handles both.
 - **ALCF is per-cluster.** `/resource_server/{cluster}/models`; protocols come from `capabilities.api_protocols`. Only `sophia` is vLLM (`sophia/vllm/v1`); the others use `<cluster>/api/v1`.
 - **Model identity** = `provider + cluster + id` (`data/catalog.py:_model_key`). If you rename a provider or cluster string, every model shows up as removed and re-added.
