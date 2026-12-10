@@ -55,7 +55,7 @@ So before you keep or add a behavior:
 | Add a new harness | new `harnesses/<name>.py`, add class to `HARNESS_ADAPTERS` in `harnesses/__init__.py` | new test file modeled on `test_harness_maki.py` |
 | Change which models are "syncable" | `harnesses/base.py:is_syncable_model` | **ask the user first**: it's the trust boundary |
 | Harness picker order / preselection | `ui/pages/harnesses.py:_sort_models`, `offered_models` | `tests/test_ui_pages.py` |
-| Models table default filter | `ui/components/model_card.py:filter_models` | `ui/pages/overview.py` counts **and** `cli.py` `models list` (all three must match) |
+| Models table default filter | `ui/components/model_card.py:filter_models` | `ui/pages/overview.py` provider and aggregate recommended/new counts **and** `cli.py` `models list` (all three must match) |
 | Live test-call ("Test after sync") | `services/probe.py`, each harness's `test_call()` | `tests/test_probe.py` |
 | Secrets / ALCF login detection | `utils/secrets.py` (`resolve_token`, `alcf_token_stored`) | `tests/test_secrets.py` |
 | Sync/undo orchestration, backups journal | `services/propagate.py` | `tests/test_propagate.py`, `tests/test_harness_registry.py` |
@@ -75,6 +75,7 @@ Each harness adapter implements `render(sel, catalog) -> dict` (the new config) 
   - Skip Argo when the username is unknown (`IncompatibleSelection`).
   - Never set the default model. Never delete unless `--prune` (gone from catalog) or `--prune-nonrecommended`. The planner passes both options to opencode, maki, and pi for CLI and UI sync.
   - Running it twice must not change the file (the bytes stay identical).
+  - Sync All is enabled only if a cached-catalog dry-run with both prune options finds a change; this keeps prune-only work accessible. Preview Updates rechecks availability and explains errors or no-ops. The dialog still defaults both prune options off.
   - Affected models in previews may be missing or non-syncable and may be retained or pruned; inspect the diff for planned changes.
   - Every skipped endpoint records a reason in `adapter.last_notes` (`NOTE_NO_MODELS` / `NOTE_NO_SYNCABLE` / `NOTE_NO_USERNAME` in `harnesses/base.py`). `propagate.build_plan` turns these into `HarnessPlan.notes` with `format_sync_notes`, and the CLI and Sync Center show them as `ℹ` lines. If notes exist, the result says "nothing to add", never "up to date". A new adapter with a model list must fill `last_notes` too.
   - With no config file, sync creates one only when `render(None)` returns something non-empty. Otherwise the item is skipped and the notes explain why. `render(None)` must return `{}` for a missing file when it has nothing to add (don't write an empty `{"provider": {}}`).

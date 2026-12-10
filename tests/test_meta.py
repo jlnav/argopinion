@@ -66,7 +66,21 @@ def test_merge_meta_is_source_of_truth_for_curated_fields(monkeypatch):
     assert empty.recommended is True
 
 
-def test_backend_scoped_collision_regression():
+@pytest.fixture
+def backend_scoped_meta(monkeypatch):
+    monkeypatch.setattr(meta, "_load_bundled", lambda: {
+        "gpt61sol": [
+            {"display_name": "gpt-6.1-sol", "recommended": False, "backends": ["asksage"]},
+            {"display_name": "GPT-6.1-sol", "recommended": True, "backends": ["argo"]},
+        ],
+        "claudeopus55": [
+            {"recommended": False, "backends": ["asksage"]},
+            {"recommended": True, "backends": ["argo"]},
+        ],
+    })
+
+
+def test_backend_scoped_collision_regression(backend_scoped_meta):
     models = [
         _model("gpt-6.1-sol", provider="asksage"),
         _model("gpt61sol", provider="argo"),
@@ -81,7 +95,7 @@ def test_backend_scoped_collision_regression():
     assert opus_argo.recommended is True
 
 
-def test_backend_scoped_lookup_ignores_other_backend_entries():
+def test_backend_scoped_lookup_ignores_other_backend_entries(backend_scoped_meta):
     sage = _model("gpt-6.1-sol", provider="asksage-anthropic")
     rg = _model("GPT-6.1-SOL", provider="argo")
     meta.merge_meta([sage, rg])
@@ -91,7 +105,7 @@ def test_backend_scoped_lookup_ignores_other_backend_entries():
     assert rg.display_name == "GPT-6.1-sol"
 
 
-def test_meta_overrides_stale_cached_recommended():
+def test_meta_overrides_stale_cached_recommended(backend_scoped_meta):
     stale_argo = _model("gpt61sol", provider="argo", recommended=False)
     stale_asksage = _model("gpt-6.1-sol", provider="asksage", recommended=True)
     meta.merge_meta([stale_argo, stale_asksage])

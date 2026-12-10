@@ -8,8 +8,9 @@ warning, and refused by the adapter — there is deliberately no force option he
 
 Section B (Sync Center): registry list (enable/disable), Scan for new harnesses,
 Preview Updates (dry-run diffs), Sync All (two opt-in prune switches, both off by
-default) and Undo Last Sync. Affected models are reported without implying they
-are retained or removed; the diff shows the planned changes. Every mutating action
+default) and Undo Last Sync. Sync All is enabled when a cached-catalog preview
+with either prune option can change a config. Affected models are reported without
+implying they are retained or removed; the diff shows the planned changes. Every mutating action
 goes through a confirm dialog; writes record a timestamped ``.bak`` backup.
 
 Nothing on this page hits the network at load time; test calls and catalog refresh
@@ -499,7 +500,53 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
 # ---------------------------------------------------------- section B
 
 def _sync_center_section(refresh_holder: dict) -> None:
+    availability_generation = {"value": 0}
+
+    def schedule_sync_check() -> None:
+        availability_generation["value"] += 1
+        generation = availability_generation["value"]
+        sync_btn.disable()
+        sync_status.set_text("Checking for sync changes…")
+
+        async def check() -> None:
+            if generation != availability_generation["value"]:
+                return
+            names = _enabled_names()
+            if names is None:
+                sync_status.set_text("Could not read the registry; fix it and use Preview Updates to recheck.")
+                return
+            if not names:
+                sync_status.set_text("No enabled harnesses — enable some above or run Scan first.")
+                return
+            fresh = _fresh_catalog()
+            try:
+                plan = await run.io_bound(
+                    lambda: propagate.build_plan(
+                        names, catalog=fresh, prune=True, prune_nonrecommended=True, dry_run=True
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001
+                if generation == availability_generation["value"]:
+                    sync_status.set_text(f"Could not check sync changes: {exc}. Use Preview Updates to retry.")
+                return
+            if generation != availability_generation["value"]:
+                return
+            if plan is None:
+                sync_status.set_text("Sync check interrupted. Use Preview Updates to recheck.")
+                return
+            errors = [item.name for item in plan.items if item.error]
+            sync_btn.set_enabled(plan.has_changes)
+            if errors:
+                sync_status.set_text(f"Could not check {', '.join(errors)}; use Preview Updates for details.")
+            elif plan.has_changes:
+                sync_status.set_text("Changes are available, possibly with prune options enabled.")
+            else:
+                sync_status.set_text("No sync changes available. Use Preview Updates for details or to recheck.")
+
+        ui.timer(0.01, check, once=True)
+
     def render_registry() -> None:
+        schedule_sync_check()
         registry_box.clear()
         with registry_box:
             try:
@@ -533,6 +580,7 @@ def _sync_center_section(refresh_holder: dict) -> None:
                         else:
                             entry["enabled"] = value
                         save_registry(registry)
+                        schedule_sync_check()
                         ui.notify(f"{name} {'enabled' if value else 'disabled'}", type="positive")
                     except Exception as exc:  # noqa: BLE001
                         ui.notify(f"Could not update registry: {exc}", type="negative", multi_line=True)
@@ -659,6 +707,7 @@ def _sync_center_section(refresh_holder: dict) -> None:
         dialog.open()
 
     async def on_check_updates() -> None:
+        schedule_sync_check()
         names = _enabled_names()
         if names is None:
             return
@@ -859,12 +908,14 @@ def _sync_center_section(refresh_holder: dict) -> None:
             ui.space()
             scan_btn = ui.button("Scan for Harnesses", icon="manage_search", on_click=on_scan).props("flat")
             ui.button("Preview Updates", icon="difference", on_click=on_check_updates).props("flat")
-            ui.button("Sync All", icon="sync", on_click=on_sync_all).props("flat color=primary")
+            sync_btn = ui.button("Sync All", icon="sync", on_click=on_sync_all).props("flat color=primary")
+            sync_btn.disable()
             ui.button("Undo Last Sync", icon="undo", on_click=on_undo).props("flat color=warning")
         ui.label(
-            "Registry lives at ~/.argopinion/harnesses.toml. Checked harnesses are included in Sync All; "
+            "Checked harnesses are included in Sync All; "
             "every write keeps a timestamped backup."
-        ).classes("text-xs text-grey-7")
+        ).classes("text-s text-grey-7")
+        sync_status = ui.label("Checking for sync changes…").classes("text-xs text-grey-7")
         registry_box = ui.column().classes("w-full gap-3")
 
     refresh_holder["render"] = render_registry

@@ -68,6 +68,14 @@ def cached(isolated_home):
     return cat
 
 
+async def _wait_for_enabled(button, enabled: bool) -> None:
+    for _ in range(200):
+        if button.enabled == enabled:
+            return
+        await asyncio.sleep(0.01)
+    assert button.enabled == enabled
+
+
 @pytest.fixture
 def claude_home(isolated_home):
     path = isolated_home / ".claude" / "settings.json"
@@ -154,6 +162,9 @@ async def test_cancelled_harness_write_warns_unknown_outcome(cached, claude_home
         monkeypatch.setattr(run, "io_bound", interrupted)
         monkeypatch.setattr(ui, "notify", lambda message, **kwargs: notifications.append((message, kwargs)))
         await user.open("/harnesses")
+        if action == "Sync All":
+            (sync_button,) = user.find(kind=ui.button, content=action).elements
+            await _wait_for_enabled(sync_button, True)
         user.find(kind=ui.button, content=action).click()
         await user.should_see(confirmation)
         user.find(kind=ui.button, content=confirmation).click()
@@ -247,10 +258,179 @@ async def test_write_io_bound_reraises_cancel_and_accepts_empty_results(cached, 
             assert await harnesses._write_io_bound("Undo", list) is None
 
 
+async def test_sync_all_disabled_when_no_changes(cached, isolated_home, monkeypatch):
+    from nicegui import ui
+
+    from argopinion.harnesses import save_registry
+    from argopinion.services import propagate
+
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(isolated_home / "pi"))
+    save_registry({"harnesses": [{"name": "pi", "enabled": True}]})
+    cached.providers = {}
+    checked = threading.Event()
+    calls = []
+    build_plan = propagate.build_plan
+
+    def record_plan(*args, **kwargs):
+        plan = build_plan(*args, **kwargs)
+        calls.append((kwargs, plan.has_changes))
+        checked.set()
+        return plan
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        monkeypatch.setattr(harnesses, "_fresh_catalog", lambda: cached)
+        monkeypatch.setattr(propagate, "build_plan", record_plan)
+        await user.open("/harnesses")
+        assert await asyncio.to_thread(checked.wait, 2), "availability check did not run"
+        await asyncio.sleep(0.05)
+        (button,) = user.find(kind=ui.button, content="Sync All").elements
+        assert not button.enabled
+        assert any(kwargs.get("prune") and kwargs.get("prune_nonrecommended")
+                   and kwargs.get("dry_run") and not changes for kwargs, changes in calls)
+
+
+@pytest.mark.parametrize("old_changes", [True, False])
+async def test_sync_all_availability_ignores_stale_generation(cached, isolated_home, monkeypatch, old_changes):
+    from nicegui import run, ui
+
+    from argopinion.harnesses import save_registry
+    from argopinion.services.propagate import HarnessPlan, PropagationPlan
+
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(isolated_home / "pi"))
+    save_registry({"harnesses": [{"name": "pi", "enabled": True}]})
+    pending = []
+    started = asyncio.Event()
+    old_returned = asyncio.Event()
+
+    async def controlled_io(callback, *args):
+        future = asyncio.get_running_loop().create_future()
+        pending.append(future)
+        started.set()
+        result = await future
+        if future is pending[0]:
+            old_returned.set()
+        return result
+
+    def plan(changes):
+        return PropagationPlan([HarnessPlan("pi", None, diff="+ change" if changes else "")])
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        monkeypatch.setattr(harnesses, "_fresh_catalog", lambda: cached)
+        monkeypatch.setattr(run, "io_bound", controlled_io)
+        await user.open("/harnesses")
+        await asyncio.wait_for(started.wait(), 2)
+        started.clear()
+        (button,) = user.find(kind=ui.button, content="Sync All").elements
+        assert not button.enabled
+
+        user.find(kind=ui.checkbox, content="enabled").click()
+        await user.should_see("No enabled harnesses — enable some above or run Scan first.")
+        user.find(kind=ui.checkbox, content="enabled").click()
+        await asyncio.wait_for(started.wait(), 2)
+        assert len(pending) == 2
+        pending[1].set_result(plan(not old_changes))
+        expected_status = ("No sync changes available" if old_changes else "Changes are available")
+        await user.should_see(expected_status)
+        assert button.enabled is not old_changes
+
+        pending[0].set_result(plan(old_changes))
+        await asyncio.wait_for(old_returned.wait(), 2)
+        assert button.enabled is not old_changes
+        await user.should_see(expected_status)
+
+
+@pytest.mark.parametrize("failure", ["exception", "plan_error"])
+async def test_sync_all_availability_failure_explains_preview(cached, isolated_home, monkeypatch, failure):
+    from nicegui import ui
+
+    from argopinion.harnesses import save_registry
+    from argopinion.services import propagate
+
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(isolated_home / "pi"))
+    save_registry({"harnesses": [{"name": "pi", "enabled": True}]})
+
+    def failed_plan(*args, **kwargs):
+        if failure == "exception" and kwargs.get("prune"):
+            raise RuntimeError("availability failed")
+        return propagate.PropagationPlan([propagate.HarnessPlan("pi", None, error="bad config")])
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        monkeypatch.setattr(harnesses, "_fresh_catalog", lambda: cached)
+        monkeypatch.setattr(propagate, "build_plan", failed_plan)
+        await user.open("/harnesses")
+        message = ("Could not check sync changes: availability failed" if failure == "exception"
+                   else "Could not check pi; use Preview Updates for details.")
+        await user.should_see(message)
+        (button,) = user.find(kind=ui.button, content="Sync All").elements
+        assert not button.enabled
+        user.find(kind=ui.button, content="Preview Updates").click()
+        await user.should_see("bad config")
+        assert not button.enabled
+
+
+@pytest.mark.parametrize("action", ["toggle", "sync"])
+async def test_sync_all_updates_on_registry_toggle_and_sync(cached, isolated_home, monkeypatch, action):
+    from nicegui import ui
+
+    from argopinion.harnesses import load_registry, save_registry
+
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(isolated_home / "pi"))
+    save_registry({"harnesses": [{"name": "pi", "enabled": True}]})
+    cached.providers = {"alcf": cached.providers["alcf"]}
+    models_path = isolated_home / "pi" / "models.json"
+
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        monkeypatch.setattr(harnesses, "_fresh_catalog", lambda: cached)
+        await user.open("/harnesses")
+        (button,) = user.find(kind=ui.button, content="Sync All").elements
+        await _wait_for_enabled(button, True)
+        assert not models_path.exists()
+
+        if action == "toggle":
+            user.find(kind=ui.checkbox, content="enabled").click()
+            await _wait_for_enabled(button, False)
+            assert not load_registry()["harnesses"][0]["enabled"]
+            user.find(kind=ui.checkbox, content="enabled").click()
+            await _wait_for_enabled(button, True)
+            assert load_registry()["harnesses"][0]["enabled"]
+        else:
+            user.find(kind=ui.button, content="Sync All").click()
+            await user.should_see("Sync now")
+            (confirm,) = user.find(kind=ui.button, content="Sync now").elements
+            await _wait_for_enabled(confirm, True)
+            user.find(kind=ui.button, content="Sync now").click()
+            await user.should_see("Sync results")
+            assert models_path.exists()
+            await _wait_for_enabled(button, False)
+
+
 async def test_sync_all_pi_prune_nonrecommended(cached, isolated_home, monkeypatch):
     from nicegui import ui
 
     from argopinion.harnesses import save_registry
+    from argopinion.services import propagate
+
+    checked = threading.Event()
+    calls = []
+    build_plan = propagate.build_plan
+
+    def record_plan(*args, **kwargs):
+        plan = build_plan(*args, **kwargs)
+        calls.append((kwargs, plan.has_changes))
+        checked.set()
+        return plan
 
     monkeypatch.setenv("PI_CODING_AGENT_DIR", str(isolated_home / "pi"))
     models_path = isolated_home / "pi" / "models.json"
@@ -272,7 +452,13 @@ async def test_sync_all_pi_prune_nonrecommended(cached, isolated_home, monkeypat
         from argopinion.ui.pages import harnesses
 
         monkeypatch.setattr(harnesses, "_fresh_catalog", lambda: cached)
+        monkeypatch.setattr(propagate, "build_plan", record_plan)
         await user.open("/harnesses")
+        assert await asyncio.to_thread(checked.wait, 2), "availability check did not run"
+        assert any(kwargs.get("prune") and kwargs.get("prune_nonrecommended")
+                   and kwargs.get("dry_run") and changes for kwargs, changes in calls)
+        (sync_button,) = user.find(kind=ui.button, content="Sync All").elements
+        await _wait_for_enabled(sync_button, True)
         user.find(kind=ui.button, content="Sync All").click()
         await user.should_see("pi: nothing to add")
         (button,) = user.find(kind=ui.button, content="Sync now").elements
@@ -293,23 +479,77 @@ async def test_sync_all_pi_prune_nonrecommended(cached, isolated_home, monkeypat
         result = json.loads(models_path.read_text(encoding="utf-8"))
         assert result["providers"]["argo"]["models"] == [{"id": "claudesonnet55"}]
         assert result["providers"]["unmanaged"] == initial["providers"]["unmanaged"]
+        await _wait_for_enabled(sync_button, False)
 
 
-async def test_cancelled_sync_preview_cannot_apply(cached, monkeypatch):
-    from nicegui import run, ui
+async def test_sync_all_pi_prune_missing_model(cached, isolated_home, monkeypatch):
+    from nicegui import ui
+
+    from argopinion.harnesses import save_registry
+
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(isolated_home / "pi"))
+    models_path = isolated_home / "pi" / "models.json"
+    models_path.parent.mkdir()
+    initial = {
+        "providers": {
+            "argo": {"models": [{"id": "claudesonnet55"}, {"id": "missing-model"}]},
+            "unmanaged": {"models": [{"id": "keep"}]},
+        },
+    }
+    models_path.write_text(json.dumps(initial), encoding="utf-8")
+    save_registry({"harnesses": [{"name": "pi", "enabled": True}]})
+    cached.providers = {"argo": cached.providers["argo"]}
+    cached.providers["argo"].models = [m for m in cached.providers["argo"].models if m.id == "claudesonnet55"]
 
     async with user_simulation() as user:
         _register_pages()
         from argopinion.ui.pages import harnesses
 
-        monkeypatch.setattr(harnesses, "_enabled_names", lambda: ["claude-code"])
+        monkeypatch.setattr(harnesses, "_fresh_catalog", lambda: cached)
+        await user.open("/harnesses")
+        (sync_button,) = user.find(kind=ui.button, content="Sync All").elements
+        await _wait_for_enabled(sync_button, True)
+        await user.should_see("Changes are available, possibly with prune options enabled.")
+        user.find(kind=ui.button, content="Sync All").click()
+        await user.should_see("pi: nothing to add")
+        (confirm,) = user.find(kind=ui.button, content="Sync now").elements
+        assert not confirm.enabled
+        assert json.loads(models_path.read_text(encoding="utf-8")) == initial
+
+        user.find(kind=ui.checkbox, content="prune models no longer offered").click()
+        await _wait_for_enabled(confirm, True)
+        await user.should_see("argo/missing-model is outside the sync set; see the diff for planned changes")
+        assert json.loads(models_path.read_text(encoding="utf-8")) == initial
+        user.find(kind=ui.button, content="Sync now").click()
+        await user.should_see("Sync results")
+        result = json.loads(models_path.read_text(encoding="utf-8"))
+        assert result["providers"]["argo"]["models"] == [{"id": "claudesonnet55"}]
+        assert result["providers"]["unmanaged"] == initial["providers"]["unmanaged"]
+        await _wait_for_enabled(sync_button, False)
+
+
+async def test_cancelled_sync_preview_cannot_apply(cached, isolated_home, monkeypatch):
+    from nicegui import run, ui
+
+    from argopinion.harnesses import save_registry
+
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(isolated_home / "pi"))
+    save_registry({"harnesses": [{"name": "pi", "enabled": True}]})
+    cached.providers = {"alcf": cached.providers["alcf"]}
+    async with user_simulation() as user:
+        _register_pages()
+        from argopinion.ui.pages import harnesses
+
+        monkeypatch.setattr(harnesses, "_fresh_catalog", lambda: cached)
+        await user.open("/harnesses")
+        (sync_button,) = user.find(kind=ui.button, content="Sync All").elements
+        await _wait_for_enabled(sync_button, True)
         called = asyncio.Event()
 
         async def cancelled(*args, **kwargs):
             called.set()
 
         monkeypatch.setattr(run, "io_bound", cancelled)
-        await user.open("/harnesses")
         user.find(kind=ui.button, content="Sync All").click()
         await asyncio.wait_for(called.wait(), timeout=1)
         await asyncio.sleep(0)
@@ -348,11 +588,93 @@ async def test_sync_test_handles_cancel_and_whitespace_detail(cached, monkeypatc
             await user.should_see("✓ claude-code — ok")
 
 
-async def test_overview_counts_match_models_default_view(cached):
+@pytest.fixture
+def overview_counts_catalog(isolated_home):
+    now = datetime.now(UTC)
+    argo_models = [
+        ModelInfo("argo-rec-1", "Argo rec 1", "argo", supports_tools=True, recommended=True),
+        ModelInfo("argo-rec-2", "Argo rec 2", "argo", supports_tools=True, recommended=True),
+        ModelInfo("argo-new", "Argo new", "argo", supports_tools=True),
+        ModelInfo("argo-excluded", "Argo excluded", "argo", supports_tools=True, recommended=False),
+        ModelInfo("argo-no-tools-rec", "Argo no tools rec", "argo", recommended=True),
+        ModelInfo("argo-no-tools-new", "Argo no tools new", "argo"),
+        ModelInfo("ask-rec", "Ask rec", "asksage-openai", supports_tools=True, recommended=True),
+    ]
+    asksage_models = [
+        ModelInfo("ask-new-1", "Ask new 1", "asksage-openai", supports_tools=True),
+        ModelInfo("ask-new-2", "Ask new 2", "asksage-anthropic", supports_tools=True),
+        ModelInfo("ask-excluded", "Ask excluded", "asksage", supports_tools=True, recommended=False),
+    ]
+    alcf_models = [
+        ModelInfo("sophia-rec", "Sophia rec", "alcf-sophia", cluster="sophia", supports_tools=True,
+                  recommended=True),
+        ModelInfo("minerva-rec", "Minerva rec", "alcf-minerva", cluster="minerva", supports_tools=True,
+                  recommended=True),
+        ModelInfo("tara-rec", "Tara rec", "alcf-tara", cluster="tara", supports_tools=True, recommended=True),
+        ModelInfo("sophia-new", "Sophia new", "alcf-sophia", cluster="sophia", supports_tools=True),
+        ModelInfo("metis-no-tools", "Metis no tools", "alcf-metis", cluster="metis", recommended=True),
+    ]
+    catalog = Catalog(
+        providers={
+            "argo": ProviderCatalog(ProviderStatus("argo", True, True, models_count=99), argo_models, now),
+            "asksage": ProviderCatalog(status=None, models=asksage_models, refreshed_at=now),
+            "alcf": ProviderCatalog(ProviderStatus("alcf", True, True, models_count=99), alcf_models, now),
+        },
+        refreshed_at=now,
+    )
+    save_catalog(catalog)
+    return catalog
+
+
+def _overview_card_labels(user, title, *, provider=False):
+    from nicegui import ui
+
+    cards = []
+    for label in user.find(kind=ui.label).elements:
+        if label.text != title:
+            continue
+        card = next(parent for parent in label.ancestors() if isinstance(parent, ui.card))
+        if provider and not isinstance(card.parent_slot.parent, ui.grid):
+            continue
+        cards.append(card)
+    (card,) = cards
+    return [element.text for element in card.descendants() if isinstance(element, ui.label)]
+
+
+@pytest.mark.parametrize(("title", "counts"), [
+    ("Argo", "2 recommended · 1 new"),
+    ("AskSage", "1 recommended · 2 new"),
+    ("ALCF", "3 recommended · 1 new"),
+])
+async def test_overview_provider_counts(overview_counts_catalog, title, counts):
     async with user_simulation() as user:
         _register_pages()
         await user.open("/")
-        await user.should_see("3 recommended models out of 5 saved")
+        labels = _overview_card_labels(user, title, provider=True)
+        assert counts in labels
+        if title == "AskSage":
+            assert any("no cached status" in text for text in labels)
+
+
+async def test_overview_aggregate_summary_without_saved_totals(overview_counts_catalog):
+    import re
+
+    async with user_simulation() as user:
+        _register_pages()
+        await user.open("/")
+        summary = " ".join(_overview_card_labels(user, "What's new"))
+        assert re.search(r"\b6\s+recommended\b", summary)
+        assert re.search(r"\b4\s+new\b", summary)
+        assert "saved" not in summary.lower()
+
+
+async def test_overview_has_no_models_saved_labels(overview_counts_catalog):
+    from nicegui import ui
+
+    async with user_simulation() as user:
+        _register_pages()
+        await user.open("/")
+        assert all("Models saved:" not in label.text for label in user.find(kind=ui.label).elements)
 
 
 async def test_models_default_view_hides_non_recommended_and_non_tools(cached):
