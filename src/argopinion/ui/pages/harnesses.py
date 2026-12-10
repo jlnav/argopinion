@@ -297,7 +297,7 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
     with ui.card().classes("w-full"):
         ui.label("Default Model Switcher").classes("text-lg font-semibold")
         ui.label(
-            "Point one harness at a backend + model. Changes are first previewed."
+            "Point one harness at a backend + model. Changes are first previewed. Selected model also used to test connections."
         ).classes("text-sm text-grey-7")
 
         with ui.row().classes("w-full flex-wrap items-end gap-4"):
@@ -649,9 +649,9 @@ def _sync_center_section(refresh_holder: dict) -> None:
         with ui.dialog() as dialog, ui.card().classes("w-full max-w-2xl"):
             ui.label("Scan for Harnesses").classes("text-lg font-semibold")
             ui.label(
-                "Detected installs on this machine. Saving updates the enabled flag and config paths; "
-                "existing entries are never silently overwritten."
-            ).classes("text-xs text-grey-7")
+                "Detected installs on this machine."
+            ).classes("text-s text-grey-7")
+            ui.label("Config files are *always* backed up before modifying.").classes("text-s text-green-7")
             for st in statuses:
                 entry = existing.get(st.name)
                 default_on = bool(entry.get("enabled")) if entry else bool(st.installed)
