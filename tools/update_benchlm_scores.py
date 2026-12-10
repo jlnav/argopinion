@@ -117,6 +117,7 @@ ALIAS: dict[str, str] = {
     "gpt-5-mini-sec": None,
     "gpt-5.4-mini-sec": None,
     "gpt-5.4-sec": None,
+    "ergo": "amazon-ergo",
 }
 
 # Slugs to drop even if the auto-matcher would find them (avoid wrong-GPU-inference
