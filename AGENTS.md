@@ -73,7 +73,8 @@ Each harness adapter implements `render(sel, catalog) -> dict` (the new config) 
   - If the managed block doesn't exist yet and there are syncable models, **create it** (opencode, maki, pi). This is how a fresh config gets populated.
   - Skip endpoints with zero catalog models (not connected or offline). Don't treat that as "all removed".
   - Skip Argo when the username is unknown (`IncompatibleSelection`).
-  - Never set the default model. Never delete unless `--prune` (gone from catalog) or `--prune-nonrecommended`. The planner passes both options to opencode, maki, and pi for CLI and UI sync.
+  - For a missing opencode config only, set an initial default from models added by sync: lowest priority first (missing last), then provider id and model id. The preview includes it. Never change or add a default in an existing config; other adapters never set one during sync.
+  - Never delete unless `--prune` (gone from catalog) or `--prune-nonrecommended`. The planner passes both options to opencode, maki, and pi for CLI and UI sync.
   - Running it twice must not change the file (the bytes stay identical).
   - Sync All is enabled only if a cached-catalog dry-run with both prune options finds a change; this keeps prune-only work accessible. Preview Updates rechecks availability and explains errors or no-ops. The dialog still defaults both prune options off.
   - Affected models in previews may be missing or non-syncable and may be retained or pruned; inspect the diff for planned changes.

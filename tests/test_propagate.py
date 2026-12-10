@@ -412,6 +412,34 @@ def test_sync_on_fresh_opencode_explains_why_nothing_written(monkeypatch):
     assert all(c in alcf_missing for c in ("metis", "minerva", "tara")) and "sophia" not in alcf_missing
 
 
+def test_fresh_opencode_plan_default_apply_and_undo(isolated_home):
+    path = isolated_home / ".config" / "opencode" / "opencode.json"
+    cat = Catalog(providers={"asksage": ProviderCatalog(models=[
+        ModelInfo("second", "Second", "asksage", supports_tools=True, recommended=True, priority=2),
+        ModelInfo("first", "First", "asksage", supports_tools=True, recommended=True, priority=1),
+    ])})
+    plan = propagate.build_plan(["opencode"], catalog=cat)
+    assert '+  "model": "asksage-openai/first"' in plan.items[0].diff
+    assert not path.exists()
+    assert propagate.apply(plan)[0].updated
+    assert json.loads(path.read_text())["model"] == "asksage-openai/first"
+    assert not propagate.build_plan(["opencode"], catalog=cat).has_changes
+    assert propagate.undo_last_sync()[0][1] == path
+    assert not path.exists()
+
+
+def test_fresh_opencode_plan_rejects_file_created_after_preview(isolated_home):
+    path = isolated_home / ".config" / "opencode" / "opencode.json"
+    cat = Catalog(providers={"asksage": ProviderCatalog(models=[
+        ModelInfo("first", "First", "asksage", supports_tools=True, recommended=True, priority=1),
+    ])})
+    plan = propagate.build_plan(["opencode"], catalog=cat)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{}')
+    assert "changed on disk" in propagate.apply(plan)[0].error
+    assert path.read_text() == '{}'
+
+
 def test_sync_that_writes_omits_not_connected_noise_but_keeps_actionable_notes(monkeypatch):
     monkeypatch.setattr("argopinion.harnesses.opencode._argo_username", lambda: None)
     cat = Catalog(providers={

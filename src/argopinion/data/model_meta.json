@@ -1155,6 +1155,7 @@
         "asksage"
       ],
       "recommended": true,
+      "priority": 1,
       "score": 61.3
     },
     "gpt-6-sol": {
@@ -1324,6 +1325,7 @@
         "argo"
       ],
       "recommended": true,
+      "priority": 1,
       "score": 61.3
     },
     "inkling-2-small": {

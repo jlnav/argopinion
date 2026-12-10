@@ -190,7 +190,8 @@ What **sync** does:
 
 - Adds missing ★ recommended + tool-capable models. 🆕 new arrivals are never added automatically; recommend them first or pick one with swap.
 - **Creates** argopinion's provider blocks (and the config file, if it doesn't exist) when a backend has models to add, so a fresh install gets populated on the first sync.
-- Never changes your default model (that's swap) and never removes anything unless you pass `--prune` (models the backend no longer offers) or `--prune-nonrecommended` (opencode, maki, pi).
+- When creating a new OpenCode config, sets an initial default among the models added: lowest priority first (missing priorities last), with provider and model IDs as tie-breakers. The preview shows the choice. Sync never changes the default in an existing config; use swap to choose another.
+- Never removes anything unless you pass `--prune` (models the backend no longer offers) or `--prune-nonrecommended` (opencode, maki, pi).
 - When nothing is written, it says **why**, per backend. Examples: "no models in the catalog — not connected, offline, or never refreshed", "none are recommended + tool-capable", "Argo username unknown". Running sync again when nothing changed leaves the files byte-identical.
 - Every written file is backed up first to `<file>.bak.<timestamp>`.
 

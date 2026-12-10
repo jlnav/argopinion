@@ -135,6 +135,77 @@ def test_new_file_defaults_provider_key_and_argo_needs_username(isolated_home, m
     assert out["model"] == "argo/gpt-new"
 
 
+def test_initial_sync_default_preview_repeat_and_test_call(isolated_home, monkeypatch):
+    monkeypatch.setattr("argopinion.harnesses.opencode._argo_username", lambda: None)
+    cat = _catalog()
+    cat.providers["argo"].models[0].priority = -10
+    cat.providers["alcf"].models[0].priority = 5
+    cat.providers["alcf"].models[1].priority = 2
+    cat.providers["alcf"].models[2].priority = 1
+    cat.providers["alcf"].models.append(
+        ModelInfo("excluded", "Excluded", "alcf", cluster="tara", priority=-20, recommended=True)
+    )
+    h = OpenCodeHarness()
+    preview = h.preview(None, cat)
+    assert '+  "model": "alcf-inference-tara/tara-model"' in preview
+    assert not h.config_path.exists()
+    assert h.sync(None, cat).diff == preview
+    out = json.loads(h.config_path.read_text())
+    assert out["model"] == "alcf-inference-tara/tara-model"
+    assert "argo" not in out["provider"]
+    assert "excluded" not in out["provider"]["alcf-inference-tara"]["models"]
+    original = h.config_path.read_bytes()
+    assert not h.sync(None, cat).updated
+    assert h.config_path.read_bytes() == original
+
+    calls = []
+    from argopinion.services import probe
+
+    monkeypatch.setattr(probe, "probe_openai", lambda base, tok, model, **kw: calls.append((base, model)) or "r")
+    monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda b: "tok")
+    assert h.test_call() == "r"
+    assert calls == [("https://inference-api.alcf.anl.gov/resource_server/tara/api/v1", "tara-model")]
+
+
+@pytest.mark.parametrize("priority", [None, 4])
+def test_initial_default_ties_use_provider_then_model_id(isolated_home, priority):
+    models = [
+        ModelInfo("z", "Z", "alcf", cluster="tara", supports_tools=True, recommended=True, priority=priority),
+        ModelInfo("z", "Z", "alcf", cluster="sophia", supports_tools=True, recommended=True, priority=priority),
+        ModelInfo("a", "A", "alcf", cluster="sophia", supports_tools=True, recommended=True, priority=priority),
+    ]
+    cat = Catalog(providers={"alcf": ProviderCatalog(models=models)})
+    h = OpenCodeHarness()
+    assert h.render(None, cat)["model"] == "alcf-inference-sophia/a"
+    models.reverse()
+    assert h.render(None, cat)["model"] == "alcf-inference-sophia/a"
+
+
+def test_initial_default_prefers_any_priority_over_missing(isolated_home):
+    cat = _catalog()
+    cat.providers["alcf"].models[2].priority = 1000000000000
+    out = OpenCodeHarness().render(None, cat)
+    assert out["model"] == "alcf-inference-tara/tara-model"
+
+
+@pytest.mark.parametrize("contents", ['{}', '{"model": null}', '{"model": "openrouter/custom"}'])
+def test_existing_config_default_is_not_changed(cfg, contents):
+    cfg.write_text(contents, encoding="utf-8")
+    h = OpenCodeHarness()
+    h.sync(None, _catalog())
+    out = json.loads(cfg.read_text())
+    assert out.get("model", "absent") == json.loads(contents).get("model", "absent")
+
+
+@pytest.mark.parametrize("with_unsyncable", [False, True])
+def test_missing_config_without_syncable_models_renders_empty(isolated_home, with_unsyncable):
+    models = [ModelInfo("new", "New", "alcf", cluster="sophia", supports_tools=True)] if with_unsyncable else []
+    cat = Catalog(providers={"alcf": ProviderCatalog(models=models)})
+    h = OpenCodeHarness()
+    assert h.render(None, cat) == {}
+    assert not h.config_path.exists()
+
+
 def test_current_splits_on_first_slash(cfg):
     data = load_jsonc(cfg)
     data["model"] = "alcf-inference-sophia/meta-llama/Llama-3.3-70B-Instruct"

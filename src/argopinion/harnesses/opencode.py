@@ -10,8 +10,10 @@ is never touched. The top-level provider map is ``providers`` in some real files
 
 - ``render(None)`` (sync): add recommended, tool-capable catalog models missing from
   managed provider blocks, creating a block when its backend has syncable models in the
-  catalog (so a fresh config is populated on first sync); existing entries are left untouched;
-  models no longer in the catalog are recorded in ``last_removed`` and deleted with
+  catalog (so a fresh config is populated on first sync); only when the file is absent,
+  set the default to a model added by sync, ordered by priority (missing last), then
+  provider id and model id. Existing configs and entries are left untouched; models no
+  longer in the catalog are recorded in ``last_removed`` and deleted with
   ``prune=True``; managed entries known but not sync-eligible are deleted with
   ``prune_nonrecommended=True``.
 - ``render(sel)`` (swap): ensure the provider block + model entry exist, then set the
@@ -188,6 +190,8 @@ class OpenCodeHarness(JsonHarnessBase):
         self.last_notes = []
 
         if sel is None:
+            initial_config = not self.config_path.exists()
+            candidates: list[tuple[bool, int, str, str]] = []
             for ep in ENDPOINTS.values():
                 matching = [m for m in models if _belongs(m, ep)]
                 if not matching:
@@ -212,6 +216,8 @@ class OpenCodeHarness(JsonHarnessBase):
                 for mid, m in cat.items():
                     if mid in syncable and mid not in existing:
                         existing[mid] = _model_entry(m, mid)
+                        if initial_config:
+                            candidates.append((m.priority is None, m.priority or 0, ep.opencode_id, mid))
                 for mid in list(existing):
                     if mid not in cat:
                         self.last_removed.append(f"{ep.opencode_id}/{mid}")
@@ -224,6 +230,9 @@ class OpenCodeHarness(JsonHarnessBase):
                 block["models"] = existing
             if providers or key in data:
                 data[key] = providers
+            if candidates:
+                _, _, provider_id, model_id = min(candidates)
+                data["model"] = f"{provider_id}/{model_id}"
             return data
 
         # swap
