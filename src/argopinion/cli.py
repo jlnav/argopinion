@@ -5,11 +5,10 @@ README is the spec. Command overview (maps to dashboard tabs where noted):
     argopinion                       → launch dashboard (http://127.0.0.1:7777) [not implemented yet]
     argopinion start                 → same as above [not implemented yet]
     argopinion status                → health-check all backends + harnesses
-    argopinion doctor                → diagnose auth / proxy / settings.json issues [not implemented yet]
+    argopinion doctor                → diagnose auth / settings.json issues [not implemented yet]
 
     argopinion connect argo|asksage|alcf|all [--cluster]   → Connect tab (Connect All)
     argopinion secret get PROVIDER   → print stored credentials
-    argopinion proxy start|stop|status                     → LiteLLM toggle [not implemented yet]
 
     argopinion models list [--sort ...] [--free-only] [--all] [--include-non-tools] [--refresh]
                                      → Models tab (catalog table; --refresh forces refresh)
@@ -176,7 +175,7 @@ def status():
 
 @cli.command()
 def doctor():
-    """Diagnose: provider auth, proxy liveness, harness config parse errors, stale cache."""
+    """Diagnose: provider auth, harness config parse errors, stale cache."""
     raise _StubNotImplementedError  # → services.doctor.run_checks()
 
 
@@ -349,30 +348,6 @@ def secret_get(provider: str):
         click.echo(f"no credential for {provider}; run `argopinion connect {provider}`", err=True)
         raise click.exceptions.Exit(1)
     click.echo(token)
-# ------------------------------------------------------------------ proxy ---
-
-@cli.group()
-def proxy():
-    """LiteLLM translation proxy (localhost:4000) — serves non-Anthropic models to Claude Code et al."""
-
-
-@proxy.command("start")
-def proxy_start():
-    """Start the LiteLLM sidecar on localhost:4000 (config generated from connected backends)."""
-    raise _StubNotImplementedError  # → services.proxy.start()
-
-
-@proxy.command("stop")
-def proxy_stop():
-    """Stop the LiteLLM sidecar."""
-    raise _StubNotImplementedError  # → services.proxy.stop()
-
-
-@proxy.command("status")
-def proxy_status():
-    """Is the proxy up? Which models does it route? Last port/health probe."""
-    raise _StubNotImplementedError  # → services.proxy.status()
-
 
 # ------------------------------------------------------------------ models --
 

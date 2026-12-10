@@ -24,7 +24,7 @@ top-level ``$schema`` is preserved when present.
   write so Undo restores both. Sync-all never touches ``settings.json``. Secrets are
   never inlined (``!argopinion secret get <backend>``).
 
-Direct OpenAI-compatible wiring is used (not the LiteLLM proxy).
+Direct OpenAI-compatible wiring is used.
 """
 
 from __future__ import annotations

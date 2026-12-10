@@ -111,7 +111,6 @@ Solves: *"It's hard to connect to non-Argo free sources and know which account t
 | **AskSage → Validate & Save** | Validates an API key and stores it in the OS keychain. One key covers both the OpenAI- and Anthropic-compatible AskSage endpoints. |
 | **ALCF → Connect** | Uses the token from `alcf-tokens` (you run `alcf-tokens login inference` in a terminal first; the page shows the steps). A cluster dropdown picks one cluster or all of them. |
 | **Connect All** | Walks through Argo → AskSage → ALCF. |
-| **Proxy toggle** | Disabled placeholder. **Planned:** start/stop the local LiteLLM translation proxy. |
 
 Backends at a glance: Argo (ANL gateway), AskSage (free, limited tokens), ALCF (free, unlimited tokens, models vary by cluster and some may be cold or offline).
 
@@ -122,7 +121,6 @@ argopinion connect asksage
 argopinion connect alcf [--cluster sophia|metis|minerva|tara]   # default: all clusters
 argopinion connect all
 argopinion secret get argo|asksage|alcf   # prints only the credential on stdout (safe for scripts / apiKeyHelper)
-argopinion proxy start|stop|status        # NOT implemented yet (stub)
 ```
 
 ### 2. Models — Strongest models, without the research
@@ -256,13 +254,12 @@ argopinion recommend chat "best ALCF model for code review?"
 - **Catalog refresh:** cached for 15 minutes. If a backend is unreachable, its last known models are kept and marked stale. Harness writes always go through preview + backup.
 - **Curation:** `src/argopinion/data/model_meta.json` holds `recommended`, `priority`, display names, and scores. Editing it (or using ★ Recommend / Dismiss) takes effect on the next catalog read.
 - **BenchLM scores:** bundled in `model_meta.json` under CC BY-NC 4.0; see `ATTRIBUTION.md`. Refresh with `pixi run -e dev benchlm-scores` (dry run by default; pass `--write` to apply).
-- **LiteLLM proxy** (`localhost:4000`) — **not implemented yet (stub)**. Planned: argopinion writes the proxy config from your connected backends so non-Anthropic models can be used in Claude Code.
 
 ## User Stories → Features Map
 
 | Pain | Feature | Status |
 |---|---|---|
-| Swap Claude Code backends manually | **Harnesses → Default Model Switcher → Apply** / `harnesses swap` | ✓ (Anthropic-compatible models; proxy for others is planned) |
+| Swap Claude Code backends manually | **Harnesses → Default Model Switcher → Apply** / `harnesses swap` |
 | Keep all harness configs current | **Harnesses → Check for Updates → Sync All → Test after sync + Undo** | ✓ |
 | Use AskSage/ALCF alongside Argo | **Connect → Connect All**, unified catalog with backend + free badges | ✓ |
 | Know strongest models + ALCF "good" models | **Models → Sort/Compare + ★/🆕 badges + curated priority** | ✓ (no pricing data; "Newest" planned) |

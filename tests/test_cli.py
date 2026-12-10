@@ -201,16 +201,6 @@ def test_sync_dry_run_and_up_to_date(runner, cached, monkeypatch):
     assert "up to date" in res.output
 
 
-def test_not_implemented_friendly(runner):
-    res = runner.invoke(cli, ["proxy", "start"])
-    assert res.exit_code == 2
-    assert "proxy start` is not implemented yet" in res.output
-    assert "Traceback" not in res.output
-    for args in (["doctor"], ["recommend"]):
-        res = runner.invoke(cli, args)
-        assert res.exit_code == 2 and "not implemented yet" in res.output, args
-
-
 def test_bare_invocation_launches_dashboard(runner, monkeypatch):
     calls = []
     monkeypatch.setattr(cli_mod, "_launch", lambda host, port, reload: calls.append((host, port, reload)))

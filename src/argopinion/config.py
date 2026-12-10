@@ -6,12 +6,9 @@ Spec (see README):
   ``~/.argopinion/harnesses.toml`` ("Scan for Harnesses" / "Sync All" log).
 - Model catalog cache: ``~/.cache/argopinion/catalog.json`` (15-min TTL —
   "new models" checks are cached and never overwrite without preview + backup).
-- LiteLLM translation proxy runs on localhost:4000, started/stopped via
-  ``argopinion proxy start|stop`` or the UI toggle; its config is generated from
-  the currently-connected backends (see services/proxy.py).
 
 Directory layout (XDG):
-    ~/.config/argopinion/   non-secret settings (config.toml) + LiteLLM proxy config
+    ~/.config/argopinion/   non-secret settings (config.toml)
     ~/.cache/argopinion/    catalog.json (benchmark scores are bundled in model_meta.json)
     ~/.local/state/argopinion/  logs / sync journal
     ~/.argopinion/harnesses.toml   managed-harness registry (per README)
@@ -62,12 +59,9 @@ def _known_alcf_clusters() -> tuple[str, ...]:
         pass
     return tuple(DEFAULT_ALCF_CLUSTERS)
 
-# --- Networking (README: dashboard on 7777, LiteLLM proxy on 4000) ---------
+# --- Networking (README: dashboard on 7777) ---------
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 7777
-PROXY_HOST = "127.0.0.1"
-PROXY_PORT = 4000
-
 # --- Cache TTLs -------------------------------------------------------------
 CATALOG_TTL_SECONDS = 60 * 15          # README: new-model checks cached 15 min
 
@@ -128,11 +122,6 @@ def catalog_cache() -> Path:
 def harness_registry() -> Path:
     """README: log of managed harnesses."""
     return app_home() / "harnesses.toml"
-
-
-def litellm_config() -> Path:
-    """Generated from connected backends."""
-    return config_dir() / "litellm.yaml"
 
 
 def secret_fallback_file() -> Path:

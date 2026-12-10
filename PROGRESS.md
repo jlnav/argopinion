@@ -1,6 +1,6 @@
 # PROGRESS — argopinion
 
-_Status: **CLI vertical slice implemented** (updated 2026-11-24; harnesses: claude-code, opencode, maki). Dashboard/proxy/recommend/doctor still stubs (CLI prints "not implemented yet", exit 2)._
+_Status: **CLI vertical slice implemented** (updated 2026-11-24; harnesses: claude-code, opencode, maki). Dashboard/recommend/doctor still stubs (CLI prints "not implemented yet", exit 2)._
 
 ## Works now
 ```bash
@@ -37,5 +37,4 @@ Dev: `pixi run -e dev test` (no network) · `pixi run -e dev lint`. Entry points
 ## Next steps
 1. Live-verify AskSage + `harnesses swap … --test` for each backend.
 2. Populate `model_meta.json` (BenchLM scores done; prices deliberately unknown — the Artificial Analysis pricing overlay was removed; no replacement source yet).
-3. Dashboard (NiceGUI) on top of the same services; LiteLLM proxy for non-Anthropic models in Claude Code.
-4. `doctor`, `recommend`.
+3. `doctor`, `recommend`.

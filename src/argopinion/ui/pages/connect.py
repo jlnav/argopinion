@@ -128,18 +128,6 @@ def _alcf_card(settings: config.Settings) -> ui.select:
     return cluster
 
 
-def _proxy_placeholder() -> None:
-    with ui.card().classes("p-4 gap-2 w-full"):
-        with ui.row().classes("items-center gap-2"):
-            proxy = ui.switch("LiteLLM proxy (localhost:4000)")
-            proxy.disable()
-            with ui.tooltip():
-                ui.label("not implemented yet")
-        ui.label(
-            "Placeholder only — the proxy toggle is not implemented yet and does not start LiteLLM."
-        ).classes("text-xs text-grey-7")
-
-
 def _enabled_providers_card(settings: config.Settings, settings_error: str | None) -> None:
     with ui.card().classes("p-4 gap-2 w-full"):
         ui.label("Currently enabled providers").classes("text-lg font-semibold")
@@ -165,5 +153,4 @@ def connect_page() -> None:
         _argo_card(settings)
         _asksage_card()
         _alcf_card(settings)
-        _proxy_placeholder()
         _enabled_providers_card(settings, settings_error)

@@ -10,7 +10,7 @@ Read this before you change code. If this file and the code disagree, **the code
 2. **Discover** which models each backend offers → one cached **catalog**.
 3. **Write coding-tool configs** ("harnesses") so tools like opencode can use those models.
 
-Harnesses: `claude-code`, `opencode`, `maki`, `pi`. Stubs (not implemented): `recommend`, `doctor`, `proxy`/LiteLLM.
+Harnesses: `claude-code`, `opencode`, `maki`, `pi`. Stubs (not implemented): `recommend`, `doctor`.
 
 `README.md` is the **product spec** (what users should experience). `PROGRESS.md` is slice status.
 

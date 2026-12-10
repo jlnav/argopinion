@@ -2,8 +2,7 @@
 
 Checks (README: closes the gap between Connect and a working harness):
 1. Provider auth    — for each of Argo/AskSage/ALCF: token resolvable? endpoint reachable?
-2. Proxy            — is LiteLLM up on localhost:4000? stale PID? config parses?
-3. Harnesses        — each detected harness: config file exists / parses / model id
+2. Harnesses        — each detected harness: config file exists / parses / model id
                       still present in the catalog (warn on retired model)
 4. Cache            — catalog age vs TTL
 5. Secrets          — keyring available? fallback file perms 0600? leftover ANLAI_* env vars
