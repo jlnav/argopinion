@@ -1,7 +1,10 @@
 import json
 
+import pytest
+import requests
 import responses
 
+from argopinion.providers._http import ProviderError, get_json
 from argopinion.services.probe import probe_anthropic, probe_openai, probe_responses
 
 TOKEN = "sekrit-token-123"
@@ -146,3 +149,72 @@ def test_responses_incomplete_with_text_still_counts_as_reachable():
                          "output": [{"type": "message", "content": [{"type": "output_text", "text": "pon"}]}]})
     r = probe_responses("https://o.example/v1", TOKEN, "gpt_6_luna")
     assert r.ok and r.detail == "pon"
+
+
+@pytest.mark.parametrize("probe,path,payload", [
+    (probe_anthropic, "/v1/messages", lambda text: {"content": [{"type": "text", "text": text}]}),
+    (probe_openai, "/chat/completions", lambda text: {"choices": [{"message": {"content": text}}]}),
+    (probe_responses, "/responses", lambda text: {"output": [{"content": [{"type": "output_text", "text": text}]}]}),
+])
+@responses.activate
+def test_success_redacts_before_truncating(probe, path, payload):
+    responses.post("https://example.test" + path, json=payload("x" * 195 + TOKEN + " trailing"))
+    result = probe("https://example.test", TOKEN, "model")
+    assert result.ok
+    assert result.detail == "x" * 195 + "*** t"
+    assert TOKEN[:5] not in result.detail
+
+
+@pytest.mark.parametrize("probe,path", [
+    (probe_anthropic, "/v1/messages"),
+    (probe_openai, "/chat/completions"),
+    (probe_responses, "/responses"),
+])
+@responses.activate
+def test_http_error_redacts_before_truncating(probe, path):
+    responses.post("https://example.test" + path, status=500, body="x" * 195 + TOKEN + " trailing")
+    result = probe("https://example.test", TOKEN, "model")
+    assert not result.ok and "HTTP 500" in result.detail
+    assert "x" * 195 + "*** t" in result.detail
+    assert TOKEN[:5] not in result.detail
+
+
+@pytest.mark.parametrize("details", [
+    {"error": {"message": "x" * 115 + TOKEN + " trailing"}, "status": "failed"},
+    {"incomplete_details": {"reason": "x" * 115 + TOKEN + " trailing"}, "status": "incomplete"},
+])
+@responses.activate
+def test_responses_failure_redacts_before_truncating(details):
+    responses.post("https://example.test/responses", json=details)
+    result = probe_responses("https://example.test", TOKEN, "model")
+    assert not result.ok and "status=" in result.detail
+    assert "x" * 115 + "*** t" in result.detail
+    assert TOKEN[:5] not in result.detail
+
+
+@responses.activate
+def test_get_http_error_redacts_before_truncating():
+    responses.get("https://example.test/models", status=500, body="x" * 195 + TOKEN + " trailing")
+    with pytest.raises(ProviderError) as exc:
+        get_json("https://example.test/models", token=TOKEN)
+    assert "x" * 195 + "*** t" in str(exc.value)
+    assert TOKEN[:5] not in str(exc.value)
+
+
+@responses.activate
+def test_network_error_remains_readable_and_redacted():
+    responses.post("https://example.test/chat/completions", body=requests.ConnectionError(f"network down {TOKEN}"))
+    result = probe_openai("https://example.test", TOKEN, "model")
+    assert not result.ok and "ConnectionError" in result.detail and "network down" in result.detail
+    assert TOKEN not in result.detail and "***" in result.detail
+
+
+@pytest.mark.parametrize("probe,path,payload", [
+    (probe_anthropic, "/v1/messages", {"content": [], "stop_reason": TOKEN}),
+    (probe_openai, "/chat/completions", {"choices": [{"message": {"content": ""}, "finish_reason": TOKEN}]}),
+])
+@responses.activate
+def test_empty_response_reason_redacted(probe, path, payload):
+    responses.post("https://example.test" + path, json=payload)
+    result = probe("https://example.test", TOKEN, "model")
+    assert not result.ok and TOKEN not in result.detail and "***" in result.detail

@@ -1,4 +1,4 @@
-"""Tiny HTTP helpers shared by providers and probes (requests, short timeouts)."""
+"""Tiny HTTP helpers; redact tokens before truncating error bodies, and optionally refuse POST redirects."""
 
 from __future__ import annotations
 
@@ -26,11 +26,12 @@ def _headers(token: str | None, headers: dict | None) -> dict:
     return h
 
 
-def _handle(resp: requests.Response) -> Any:
+def _handle(resp: requests.Response, token: str | None = None) -> Any:
     if resp.status_code in (401, 403):
         raise ProviderError("auth", f"HTTP {resp.status_code} from {resp.url}", resp.status_code)
     if resp.status_code >= 400:
-        body = resp.text[:200] if resp.text else ""
+        body = resp.text.replace(token, "***") if token else resp.text
+        body = body[:200] if body else ""
         raise ProviderError("http", f"HTTP {resp.status_code} from {resp.url}: {body}", resp.status_code)
     try:
         return resp.json()
@@ -43,7 +44,7 @@ def get_json(url: str, *, token: str | None = None, headers: dict | None = None,
         resp = requests.get(url, headers=_headers(token, headers), timeout=timeout)
     except requests.RequestException as e:
         raise ProviderError("unreachable", f"{url}: {e.__class__.__name__}: {e}") from e
-    return _handle(resp)
+    return _handle(resp, token)
 
 
 def post_json(
@@ -53,14 +54,17 @@ def post_json(
     token: str | None = None,
     headers: dict | None = None,
     timeout: float = 20,
+    allow_redirects: bool = True,
 ) -> tuple[Any, float]:
     """POST JSON; returns (json, latency_ms)."""
     h = _headers(token, headers)
     h["Content-Type"] = "application/json"
     start = time.perf_counter()
     try:
-        resp = requests.post(url, json=body, headers=h, timeout=timeout)
+        resp = requests.post(url, json=body, headers=h, timeout=timeout, allow_redirects=allow_redirects)
     except requests.RequestException as e:
         raise ProviderError("unreachable", f"{url}: {e.__class__.__name__}: {e}") from e
     latency = (time.perf_counter() - start) * 1000
-    return _handle(resp), latency
+    if not allow_redirects and 300 <= resp.status_code < 400:
+        raise ProviderError("http", f"HTTP {resp.status_code} redirect refused", resp.status_code)
+    return _handle(resp, token), latency

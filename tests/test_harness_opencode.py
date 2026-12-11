@@ -4,9 +4,10 @@ import shutil
 from pathlib import Path
 
 import pytest
+import responses
 
 from argopinion.data.catalog import Catalog, ProviderCatalog
-from argopinion.harnesses.base import IncompatibleSelection, Selection
+from argopinion.harnesses.base import IncompatibleSelection, Selection, TestResult
 from argopinion.harnesses.opencode import OpenCodeHarness
 from argopinion.providers.base import ModelInfo
 from argopinion.utils.fs import load_jsonc
@@ -161,10 +162,10 @@ def test_initial_sync_default_preview_repeat_and_test_call(isolated_home, monkey
     calls = []
     from argopinion.services import probe
 
-    monkeypatch.setattr(probe, "probe_openai", lambda base, tok, model, **kw: calls.append((base, model)) or "r")
-    monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda b: "tok")
-    assert h.test_call() == "r"
-    assert calls == [("https://inference-api.alcf.anl.gov/resource_server/tara/api/v1", "tara-model")]
+    monkeypatch.setenv("ALCF_INFERENCE_API_KEY", "configured-token")
+    monkeypatch.setattr(probe, "probe_openai", lambda base, tok, model, **kw: calls.append((base, tok, model)) or TestResult("opencode", True))
+    assert h.test_call().ok
+    assert calls == [("https://inference-api.alcf.anl.gov/resource_server/tara/api/v1", "configured-token", "tara-model")]
 
 
 @pytest.mark.parametrize("priority", [None, 4])
@@ -217,17 +218,200 @@ def test_test_call_routes_probe(cfg, monkeypatch):
     calls = []
     from argopinion.services import probe
 
-    monkeypatch.setattr(probe, "probe_openai", lambda base, tok, model, **kw: calls.append(("o", base, model)) or "r")
-    monkeypatch.setattr(probe, "probe_anthropic", lambda base, tok, model, **kw: calls.append(("a", base, model)) or "r")
-    monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda b: "tok")
+    monkeypatch.setattr(probe, "probe_openai", lambda base, tok, model, **kw: calls.append(("o", base, tok, model, kw)) or TestResult("opencode", True))
+    monkeypatch.setattr(probe, "probe_anthropic", lambda base, tok, model, **kw: calls.append(("a", base, tok, model, kw)) or TestResult("opencode", True))
+    monkeypatch.setenv("ASKSAGE_API_KEY", "env-token")
     h = OpenCodeHarness()
     h.test_call()
     data = load_jsonc(cfg)
     data["model"] = "asksage-anthropic/claude-old"
     cfg.write_text(json.dumps(data))
     h.test_call()
-    assert calls[0] == ("o", "https://apps.inside.anl.gov/argoapi/v1", "gpt6luna")
-    assert calls[1] == ("a", "https://api.asksage.anl.gov/server/anthropic", "claude-old")
+    assert calls[0][:4] == ("o", "https://apps.inside.anl.gov/argoapi/v1", "jdoe", "gpt6luna")
+    assert calls[1][:4] == ("a", "https://api.asksage.anl.gov/server/anthropic", "env-token", "claude-old")
+    assert calls[1][4]["auth_style"] == "x-api-key"
+    assert all(call[4]["allow_redirects"] is False for call in calls)
+
+
+@pytest.fixture
+def no_secret_fallback(monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail("unexpected credential lookup or probe")
+
+    monkeypatch.setattr("argopinion.utils.secrets.resolve_token", unexpected)
+    monkeypatch.setattr("argopinion.services.probe.probe_openai", unexpected)
+    monkeypatch.setattr("argopinion.services.probe.probe_anthropic", unexpected)
+    monkeypatch.setattr("argopinion.services.probe.probe_responses", unexpected)
+
+
+def test_probe_missing_global_config(isolated_home, no_secret_fallback):
+    result = OpenCodeHarness().test_call()
+    assert not result.ok and "global" in result.detail and "project" in result.detail
+
+
+@pytest.mark.parametrize("with_json", [True, False])
+def test_probe_blocks_global_jsonc(cfg, monkeypatch, no_secret_fallback, with_json):
+    if not with_json:
+        cfg.unlink()
+    cfg.with_suffix(".jsonc").write_text("not valid JSONC")
+    monkeypatch.setattr(OpenCodeHarness, "_read", lambda self: pytest.fail("config must not be read"))
+    result = OpenCodeHarness().test_call()
+    assert not result.ok and "opencode.jsonc" in result.detail and "overrides" in result.detail
+
+
+@pytest.mark.parametrize("pid", ["argo", "asksage-openai", "asksage-anthropic", "alcf-inference-sophia"])
+def test_probe_missing_model_entry(cfg, no_secret_fallback, pid):
+    data = load_jsonc(cfg)
+    data["model"] = f"{pid}/missing-model"
+    cfg.write_text(json.dumps(data))
+    result = OpenCodeHarness().test_call()
+    assert not result.ok and "model entry is missing" in result.detail
+
+
+@pytest.mark.parametrize("value", [None, "", "   "])
+@pytest.mark.parametrize("pid,var", [
+    ("asksage-openai", "ASKSAGE_API_KEY"),
+    ("alcf-inference-sophia", "ALCF_INFERENCE_API_KEY"),
+])
+def test_probe_missing_env(cfg, monkeypatch, no_secret_fallback, value, pid, var):
+    data = load_jsonc(cfg)
+    data["model"] = f"{pid}/model"
+    data["providers"][pid]["models"]["model"] = {}
+    cfg.write_text(json.dumps(data))
+    if value is None:
+        monkeypatch.delenv(var, raising=False)
+    else:
+        monkeypatch.setenv(var, value)
+    result = OpenCodeHarness().test_call()
+    assert not result.ok and var in result.detail
+
+
+@pytest.mark.parametrize("pid,var", [
+    ("asksage-openai", "ASKSAGE_API_KEY"),
+    ("alcf-inference-sophia", "ALCF_INFERENCE_API_KEY"),
+])
+def test_probe_env_and_literal(cfg, monkeypatch, pid, var):
+    from argopinion.services import probe
+
+    calls = []
+    monkeypatch.setattr("argopinion.utils.secrets.resolve_token", lambda *a: pytest.fail("fallback"))
+    capture = lambda base, tok, model, **kw: calls.append(tok) or TestResult("opencode", True, detail=tok)
+    monkeypatch.setattr(probe, "probe_openai", capture)
+    monkeypatch.setattr(probe, "probe_responses", capture)
+    data = load_jsonc(cfg)
+    data["model"] = f"{pid}/model"
+    data["providers"][pid]["models"]["model"] = {}
+    monkeypatch.setenv(var, "env-secret")
+    cfg.write_text(json.dumps(data))
+    result = OpenCodeHarness().test_call()
+    assert result.ok and "env-secret" not in result.detail
+    data["providers"][pid]["settings"]["apiKey"] = "literal-secret"
+    cfg.write_text(json.dumps(data))
+    result = OpenCodeHarness().test_call()
+    assert result.ok and "literal-secret" not in result.detail
+    assert calls == ["env-secret", "literal-secret"]
+
+
+@pytest.mark.parametrize("redirect", [False, True])
+@responses.activate
+def test_asksage_openai_uses_responses_endpoint(cfg, monkeypatch, redirect):
+    data = load_jsonc(cfg)
+    data["model"] = "asksage-openai/model"
+    data["providers"]["asksage-openai"]["models"]["model"] = {}
+    cfg.write_text(json.dumps(data))
+    monkeypatch.setenv("ASKSAGE_API_KEY", "test-secret")
+    url = "https://api.asksage.anl.gov/server/openai/v1/responses"
+    if redirect:
+        responses.post(url, status=307, headers={"Location": "https://example.invalid/steal"})
+    else:
+        responses.post(url, json={"output": [{"content": [{"type": "output_text", "text": "pong"}]}]})
+    result = OpenCodeHarness().test_call()
+    assert result.ok is not redirect
+    assert len(responses.calls) == 1
+    request = responses.calls[0].request
+    assert request.url == url and request.headers["Authorization"] == "Bearer test-secret"
+    assert json.loads(request.body)["model"] == "model"
+    if redirect:
+        assert "redirect" in result.detail
+
+
+@responses.activate
+def test_probe_refuses_redirect_with_key(cfg, monkeypatch):
+    data = load_jsonc(cfg)
+    data["model"] = "asksage-anthropic/model"
+    data["providers"]["asksage-anthropic"]["models"]["model"] = {}
+    cfg.write_text(json.dumps(data))
+    monkeypatch.setenv("ASKSAGE_API_KEY", "redirect-secret")
+    responses.add(responses.POST, "https://api.asksage.anl.gov/server/anthropic/v1/messages",
+                  status=307, headers={"Location": "https://example.invalid/steal"})
+    result = OpenCodeHarness().test_call()
+    assert not result.ok and "redirect" in result.detail
+    assert "redirect-secret" not in result.detail and len(responses.calls) == 1
+
+
+def test_probe_legacy_options(cfg, monkeypatch):
+    from argopinion.services import probe
+
+    data = load_jsonc(cfg)
+    data["model"] = "asksage-openai/model"
+    block = data["providers"]["asksage-openai"]
+    block["models"]["model"] = {}
+    block["options"] = block.pop("settings")
+    cfg.write_text(json.dumps(data))
+    monkeypatch.setenv("ASKSAGE_API_KEY", "legacy-token")
+    monkeypatch.setattr(probe, "probe_responses", lambda base, tok, model, **kw: TestResult("opencode", tok == "legacy-token"))
+    assert OpenCodeHarness().test_call().ok
+
+
+@pytest.mark.parametrize("contents", ["{ not json", "[]", '"secret-invalid"', '{"model": 1}',
+                                      '{"model":"argo/x","provider":[]}',
+                                      '{"model":"argo/x","provider":{"argo":null}}'])
+def test_probe_malformed_config(cfg, no_secret_fallback, contents):
+    cfg.write_text(contents)
+    result = OpenCodeHarness().test_call()
+    assert not result.ok and "secret-invalid" not in result.detail
+
+
+@pytest.mark.parametrize("change", [
+    "custom_url", "missing_url", "url_secret", "extra_header", "bad_auth", "missing_auth",
+    "nested_header", "unsupported_option", "bad_reference", "both_maps", "ambiguous_options",
+    "model_headers", "bad_package", "unknown_provider",
+])
+def test_probe_unsupported_config(cfg, no_secret_fallback, change):
+    data = load_jsonc(cfg)
+    block = data["providers"]["argo"]
+    if change == "custom_url":
+        block["settings"]["baseURL"] = "https://example.invalid/v1"
+    elif change == "missing_url":
+        del block["settings"]["baseURL"]
+    elif change == "url_secret":
+        block["settings"]["baseURL"] = "sensitive-secret"
+    elif change == "extra_header":
+        block["headers"]["X-Custom"] = "sensitive-secret"
+    elif change == "bad_auth":
+        block["headers"]["Authorization"] = "Basic sensitive-secret"
+    elif change == "missing_auth":
+        del block["headers"]
+    elif change == "nested_header":
+        block["settings"]["headers"] = {"X-Key": "sensitive-secret"}
+    elif change == "unsupported_option":
+        block["settings"]["fetch"] = "custom"
+    elif change == "bad_reference":
+        del block["headers"]
+        block["settings"]["apiKey"] = "{file:sensitive-secret}"
+    elif change == "both_maps":
+        data["provider"] = {}
+    elif change == "ambiguous_options":
+        block["options"] = {"apiKey": "sensitive-secret"}
+    elif change == "model_headers":
+        block["models"]["gpt6luna"]["headers"] = {"x": "sensitive-secret"}
+    elif change == "bad_package":
+        block["package"] = "custom"
+    elif change == "unknown_provider":
+        data["model"] = "sensitive-secret/model"
+    cfg.write_text(json.dumps(data))
+    result = OpenCodeHarness().test_call()
+    assert not result.ok and "sensitive-secret" not in result.detail
 
 
 def test_top_level_array_raises_value_error(cfg):

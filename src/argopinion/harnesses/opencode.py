@@ -19,11 +19,16 @@ is never touched. The top-level provider map is ``providers`` in some real files
 - ``render(sel)`` (swap): ensure the provider block + model entry exist, then set the
   top-level ``model = "<provider-id>/<model>"``. Secrets are never inlined (``{env:VAR}``);
   Argo's "token" is the ANL username, as in the user's existing config.
+- ``test_call()`` probes only the managed global config, supported explicit credentials,
+  configured model entries, and exact known endpoints; a global opencode.jsonc blocks probing.
+  OpenCode's process environment, stored credentials and project overrides may differ.
 """
 
 from __future__ import annotations
 
 import copy
+import os
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -292,25 +297,96 @@ class OpenCodeHarness(JsonHarnessBase):
         return list(self.last_removed)
 
     def test_call(self) -> TestResult:
-        from ..services.probe import probe_anthropic, probe_openai
-        from ..utils.secrets import resolve_token
+        from ..services.probe import probe_anthropic, probe_openai, probe_responses
 
-        sel = self.current()
-        if sel is None:
-            return TestResult(self.name, False, detail="no argopinion-managed model configured")
-        data = self._read()
-        pid = str(data.get("model", "")).split("/", 1)[0]
+        def fail(detail: str) -> TestResult:
+            return TestResult(self.name, False, detail=detail)
+
+        jsonc_path = self.config_path.with_suffix(".jsonc")
+        if jsonc_path.exists() or jsonc_path.is_symlink():
+            return fail("Global opencode.jsonc exists; its overrides are not accounted for, so cannot probe.")
+        try:
+            data = self._read()
+        except (OSError, UnicodeError, ValueError):
+            return fail("Cannot read global OpenCode config; check that it is valid JSONC and readable.")
+        model = data.get("model")
+        if not isinstance(model, str) or "/" not in model:
+            return fail("No managed default model in global OpenCode config; project settings may differ.")
+        pid, mid = model.split("/", 1)
         ep = endpoint_by_opencode_id(pid)
-        if ep is None:
-            return TestResult(self.name, False, detail=f"unknown provider {pid!r}")
-        token = resolve_token(ep.backend)  # type: ignore[arg-type]
+        if ep is None or not mid:
+            return fail("Global OpenCode default is not a supported managed model.")
+        if "provider" in data and "providers" in data:
+            return fail("Both provider maps are present; cannot determine OpenCode configuration.")
+        providers = data.get(self._providers_key(data))
+        if not isinstance(providers, dict) or not isinstance(providers.get(pid), dict):
+            return fail("Managed provider is missing or invalid in global OpenCode config.")
+        block = providers[pid]
+        if set(block) - {"package", "npm", "name", "env", "models", "settings", "options", "headers"}:
+            return fail("Unsupported managed provider configuration; cannot faithfully probe it.")
+        if any(key in block and block[key] != ep.opencode_package for key in ("package", "npm")):
+            return fail("Unsupported managed provider package; cannot faithfully probe it.")
+        models = block.get("models", {})
+        if not isinstance(models, dict):
+            return fail("Invalid managed provider models configuration.")
+        if mid not in models:
+            return fail("Default model entry is missing from the managed provider configuration.")
+        entry = models[mid]
+        if not isinstance(entry, dict) or set(entry) - {"name", "capabilities", "limit"}:
+            return fail("Unsupported model-specific request configuration; cannot faithfully probe it.")
+        settings = block.get("settings", {})
+        options = block.get("options", {})
+        if not isinstance(settings, dict) or not isinstance(options, dict) or (settings and options):
+            return fail("Invalid or ambiguous provider settings/options; cannot faithfully probe them.")
+        config = settings or options
+        if set(config) - {"baseURL", "apiKey"}:
+            return fail("Unsupported provider settings/options, including custom headers or authentication.")
+        if config.get("baseURL") != ep.opencode_base:
+            return fail("Missing or unsupported custom endpoint in global OpenCode provider config.")
+        headers = block.get("headers", {})
+        if not isinstance(headers, dict):
+            return fail("Invalid provider headers in global OpenCode config.")
+        if headers:
+            if ep.backend != "argo" or len(headers) != 1:
+                return fail("Unsupported custom provider headers; cannot faithfully probe them.")
+            key, value = next(iter(headers.items()))
+            if not isinstance(key, str) or key.lower() != "authorization" or not isinstance(value, str):
+                return fail("Unsupported provider authorization header.")
+            match = re.fullmatch(r"Bearer ([^\s{}]+)", value, flags=re.IGNORECASE)
+            if not match or "apiKey" in config:
+                return fail("Unsupported or ambiguous provider authorization.")
+            token = match.group(1)
+        else:
+            token = config.get("apiKey")
+            if not isinstance(token, str) or not token.strip():
+                return fail("No supported credential in global OpenCode config; stored credentials may differ.")
+            match = re.fullmatch(r"\{env:([A-Za-z_][A-Za-z0-9_]*)\}", token)
+            if match:
+                var = match.group(1)
+                token = os.environ.get(var, "")
+                if not token.strip():
+                    return fail(
+                        f"Environment variable {var} is unset or empty in argopinion's environment; "
+                        "OpenCode's process environment may differ."
+                    )
+            elif "{" in token or "}" in token:
+                return fail("Unsupported OpenCode credential reference.")
+        if not token.isascii() or any(ord(c) < 33 or ord(c) == 127 for c in token):
+            return fail("Unsupported characters in OpenCode credential.")
         if ep.protocol == "anthropic":
-            base = ep.opencode_base.rstrip("/")
-            base = base.removesuffix("/v1")
-            return probe_anthropic(base, token, sel.model, auth_style=ep.auth_style,
-                                   harness=self.name, backend=ep.backend)
-        return probe_openai(ep.opencode_base, token, sel.model, auth_style=ep.auth_style,
-                            harness=self.name, backend=ep.backend)
+            base = ep.opencode_base.removesuffix("/v1")
+            result = probe_anthropic(base, token, mid, auth_style=ep.auth_style,
+                                     harness=self.name, backend=ep.backend, allow_redirects=False)
+        elif ep.opencode_package == "@ai-sdk/openai":
+            result = probe_responses(ep.opencode_base, token, mid, auth_style=ep.auth_style,
+                                     harness=self.name, backend=ep.backend, allow_redirects=False)
+        else:
+            result = probe_openai(ep.opencode_base, token, mid, auth_style=ep.auth_style,
+                                  harness=self.name, backend=ep.backend, allow_redirects=False)
+        result.detail = result.detail.replace(token, "[REDACTED]")
+        if result.ok:
+            result.detail = f"Global config probe; OpenCode environment may differ — {result.detail}"
+        return result
 
 
 def _belongs_cluster(m: ModelInfo, cluster: str | None) -> bool:

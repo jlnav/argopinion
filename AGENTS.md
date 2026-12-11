@@ -108,8 +108,9 @@ Each harness adapter implements `render(sel, catalog) -> dict` (the new config) 
 ## 7. Probes ("Test after sync")
 
 - `services/probe.py`: `probe_openai` (`/chat/completions`), `probe_responses` (`/responses`), `probe_anthropic` (`/v1/messages`). They send a short prompt with a 64-token budget.
-- Contract: **never raise**, **never include the token in `detail`**, return `TestResult(ok, latency_ms, detail)`. An empty reply counts as a failure.
+- Contract: **never raise**, **never include the token in `detail`**, return `TestResult(ok, latency_ms, detail)`. Redact tokens before truncating HTTP errors, success text, or failure reasons. An empty reply counts as a failure.
 - AskSage OpenAI models reject `max_tokens`. `probe_openai` retries once with `max_completion_tokens`.
+- opencode `test_call` reads the managed global `opencode.json`'s supported explicit credentials, including `{env:VAR}` from argopinion's environment and Argo's Bearer header; it never falls back to argopinion's keyring or ALCF tokens. Missing variables, missing model entries, global `opencode.jsonc`, and unsupported configurations fail explicitly; only known endpoints are probed and redirects are refused. AskSage OpenAI uses the Responses probe for its `@ai-sdk/openai` package. OpenCode's own environment, saved credentials and project overrides may differ, so this is not a full end-to-end OpenCode test.
 - maki `test_call` resolves credentials the way **maki itself** would: inline `api_key` → env var named by `api_key_env` (if unset, report a failure naming the variable; do *not* fall back to the keyring) → `resolve_token()` only for legacy blocks.
 - Upstream failures you can't fix: ALCF `404 endpoint_not_found` (stale model id), `503 … not ready` and long cold-start timeouts (often on `sophia`). Report them; don't paper over them.
 

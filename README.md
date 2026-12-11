@@ -1,12 +1,14 @@
 # argopinion
 
-Easy model updates and swaps for ANL AI (Argo, AskSage, ALCF).
+Easy model updates and swaps for ANL AI.
 
 Connect and switch models and services without manually adjusting files or variables.
 Easily sync harnesses and compare cost/performance.
 
+Manages settings for **Claude Code, [OpenCode](https://opencode.ai/), [Pi](https://pi.dev/), and [Maki](https://maki.sh/)**.
+
 Combines information, recommendations, and updates for ANL AI models from multiple backends:
-**Argo, AskSage, and ALCF** (clusters `sophia`, `metis`, `minerva`, `tara`).
+**Argo, [AskSage](https://chat.asksage.anl.gov/), and [ALCF](https://docs.alcf.anl.gov/services/inference-endpoints/)** (clusters `sophia`, `metis`, `minerva`, `tara`).
 
 ## Installation
 
@@ -18,6 +20,36 @@ pip install -e .            # or, for development: pixi install -e dev
 Requires Python >= 3.11. Provides two equivalent entry points:
 `argopinion` and the short alias `ao` (e.g. `ao status` ≡ `argopinion status`). Also
 installs `alcf-tokens` for ALCF login.
+
+## FAQ
+
+### Why not just use a proxy or router?
+
+`argopinion` is primarily a *configuration, discovery, and curation* tool
+for keeping your settings and listed models up-to-date. It doesn't perform API
+translation.
+
+For example, if you'd like to use OpenAI models with Claude Code, use
+[LLM-Rosetta](https://github.com/Oaklight/llm-rosetta). Alternatively, use
+`argopinion` if you'd like to discover other models and backends that are *already
+compatible* with Claude Code and easily add them to your settings file.
+
+### Where are all the other models?
+
+I manually curate the default list of models (that's where the `opinion` comes
+from). Newer models are *almost always* more efficient and stronger per coding task,
+and more reliable/performant within coding harnesses.
+
+They can still be viewed with `ao models list --all --include-non-tools` or on the
+Models Dashboard by toggling `Show all models`.
+
+`argopinion` isn't *especially* intended for researchers or developers using older or
+weaker models for reproducibility, benchmarking, or other relatively fine-grained
+evaluative purposes.
+
+### Does this enable additional features, logging, or statistics?
+
+No, sorry!
 
 ## Quick Start:
 
@@ -72,7 +104,7 @@ Follow the listed directions to enter your API key.
 
 > *Must reauthenticate every few days.*
 
-In a terminal, type: `alcf-tokens login inference`
+In a terminal: `pip install alcf-tokens; alcf-tokens login inference`
 
 Back on the webpage, click CONNECT.
 
@@ -201,9 +233,11 @@ What **sync** does:
 
 **Test after sync** reports upstream problems as failures; it doesn't hide them:
 
-- a missing env var (e.g. `ALCF_INFERENCE_API_KEY` not set for maki)
+- a missing env var (e.g. `ALCF_INFERENCE_API_KEY` not set for maki or opencode)
 - ALCF `404 endpoint_not_found` (a stale model id)
 - ALCF `503 … not ready` or timeouts while a cluster cold-starts (common on `sophia`; retry later)
+
+The OpenCode test checks supported credentials in its global config using argopinion's environment. It is not an end-to-end OpenCode invocation: OpenCode's own environment, saved credentials, or project settings may differ.
 
 CLI mirror:
 ```bash
