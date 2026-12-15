@@ -100,7 +100,14 @@ AI services. Sort by free, benchmark scores, price
 
 ## Backend Swap
 
-Primarily for Claude Code users.
+**Primarily for Claude Code users**. Click **HARNESSES**, scroll down to
+**Default Model Switcher**.
+
+Choose your Harness to adjust. Select an alternative Backend to source
+models from. Then browse and select a compatible model.
+
+Changes to your config file are previewed first, with the previous version
+always backed up.
 
 ![swap](docs/images/swap.png)
 
