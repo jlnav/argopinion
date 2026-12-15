@@ -19,8 +19,7 @@ git clone https://github.com/jlnav/argopinion && cd argopinion
 pip install -e .
 ```
 
-Requires Python >= 3.11. Provides two equivalent entry points:
-`argopinion` and the short alias `ao` (e.g. `ao status` ≡ `argopinion status`). Also
+Requires Python >= 3.11. Use `argopinion` or the alias `ao` (e.g. `ao status` ≡ `argopinion status`). Also
 installs `alcf-tokens` for ALCF login.
 
 ## Quick Start:
@@ -38,21 +37,21 @@ Click or copy/paste the link into a browser. Click **CONNECT** on the left side.
 
 ![connect](docs/images/connect.png)
 
-New users should start with **Argo**. Click CONNECT on the Argo box. Enter
-your ANL username. Click CONNECT again to save.
+New users should start with **Argo**. Enter
+your ANL username. Click CONNECT to save.
 
 ### 2. Connect Harnesses
 
-![Scan](docs/images/scan.png)
+![Harnesses](docs/images/harnesses.png)
 
-Detects local harnesses like Claude Code and OpenCode. Prepares them
+Detects harnesses like Claude Code and OpenCode. Saves them
 for syncing with the connected AI providers.
 
 a. Click **HARNESSES** on the left side.
 
 b. In the Sync Center, click **SCAN FOR HARNESSES**. click **SAVE**.
 
-![Harnesses](docs/images/harnesses.png)
+![Scan](docs/images/scan.png)
 
 ### 3. Sync Harnesses
 
@@ -68,21 +67,19 @@ There may be no updates, in which case **SYNC ALL** won't be selectable.
 
 ### Argo
 
-> ANL's primary AI source. Serves a large catalog of proprietary models. Must be on the ANL internal network.
+> ANL's primary provider. Serves a large catalog of proprietary models. Must be on the ANL internal network.
 
 Enter your ANL username. Click CONNECT.
 
 ### AskSage
 
-> Limited monthly usage for a smaller selection of proprietary models.
+> Limited usage for a smaller selection of proprietary models.
 
-Follow the listed directions to enter your API key.
+Follow the directions to enter your API key.
 
 ### ALCF Inference
 
-> Practically unlimited usage for western open models.
-
-> *Must re-authenticate every few days.*
+> Practically unlimited usage for western open models. *Must re-authenticate every few days.*
 
 In a terminal: `pip install alcf-tokens; alcf-tokens login inference`
 
@@ -90,7 +87,7 @@ Back on the webpage, click CONNECT.
 
 ## Browse Models
 
-Compare and contrast models from all connected ANL AI services. Filter by free tier
+Click **Refresh** to load model info from connected services. Filter by free
 and sort by benchmark score or price.
 
 ![models](docs/images/models.png)
@@ -101,7 +98,7 @@ and sort by benchmark score or price.
 **Default Model Switcher**.
 
 Choose your Harness to adjust. Select an alternative Backend to source
-models from. Then browse and select a compatible model.
+models from. Browse and select a compatible model.
 
 Changes to your config file are previewed first, with the previous version
 always backed up.
@@ -110,24 +107,21 @@ always backed up.
 
 ## FAQ
 
-### Why not just use a proxy or router?
+### Why not use a proxy or router?
 
 `argopinion` is primarily a *configuration, discovery, and curation* tool
-for keeping your settings and listed models up-to-date. It doesn't perform API
-translation.
+for keeping your settings and models up-to-date. No routing or API translation.
 
 For example, if you'd like to use OpenAI models with Claude Code, use
 [LLM-Rosetta](https://github.com/Oaklight/llm-rosetta). Alternatively, use
-`argopinion` if you'd like to discover other models that are *already
-compatible* with Claude Code and easily add them to your settings file.
+`argopinion` if you'd like to discover and use other models that are *already
+compatible* with Claude Code.
 
 ### Where are all the other models?
 
-I manually curate the default list of models (that's where the `opinion` comes
-from!). Newer models are *almost always* more efficient and stronger per task.
+I manually curate the default list of models; that's where the `opinion` comes from!
 
-They can still be viewed with `ao models list --all --include-non-tools` or on the
-Models Dashboard by toggling `Show all models`.
+The others can still be viewed on the Models Dashboard by toggling `Show all models`.
 
 `argopinion` isn't *especially* intended for researchers or developers using older or
 weaker models for reproducibility, benchmarking, or other relatively fine-grained
