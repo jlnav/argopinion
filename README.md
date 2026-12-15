@@ -1,11 +1,11 @@
-# argopinion
+# Argopinion
 
-Easy model updates and swaps for ANL AI.
+Easy model updates, swaps, and recommendations (soon) for ANL AI.
 
 Connect and switch models and services without manually adjusting files or variables.
-Easily sync harnesses and compare cost/performance.
+Easily sync harnesses (e.g. Claude Code) and compare cost/performance.
 
-Manages settings for **Claude Code, [OpenCode](https://opencode.ai/), [Pi](https://pi.dev/), and [Maki](https://maki.sh/)**.
+Manages settings for **[Claude Code](https://claude.com/product/claude-code), [OpenCode](https://opencode.ai/), [Pi](https://pi.dev/), and [Maki](https://maki.sh/)**.
 
 Combines information, recommendations, and updates for ANL AI models from multiple backends:
 **Argo, [AskSage](https://chat.asksage.anl.gov/), and [ALCF](https://docs.alcf.anl.gov/services/inference-endpoints/)** (clusters `sophia`, `metis`, `minerva`, `tara`).
@@ -14,7 +14,7 @@ Combines information, recommendations, and updates for ANL AI models from multip
 
 ```bash
 git clone https://github.com/jlnav/argopinion && cd argopinion
-pip install -e .            # or, for development: pixi install -e dev
+pip install -e .
 ```
 
 Requires Python >= 3.11. Provides two equivalent entry points:
@@ -58,21 +58,21 @@ There may be no updates, in which case **SYNC ALL** won't be selectable.
 
 ### Argo
 
-> ANL's primary AI source. Must be on the ANL internal network.
+> ANL's primary AI source. Serves a large catalog of proprietary models. Must be on the ANL internal network.
 
 Enter your ANL username. Click CONNECT.
 
 ### AskSage
 
-> Limited usage for a smaller selection of proprietary models.
+> Limited monthly usage for a smaller selection of proprietary models.
 
 Follow the listed directions to enter your API key.
 
 ### ALCF Inference
 
-> Unlimited usage for western open models.
+> Practically unlimited usage for western open models.
 
-> *Must reauthenticate every few days.*
+> *Must re-authenticate every few days.*
 
 In a terminal: `pip install alcf-tokens; alcf-tokens login inference`
 
@@ -88,14 +88,13 @@ translation.
 
 For example, if you'd like to use OpenAI models with Claude Code, use
 [LLM-Rosetta](https://github.com/Oaklight/llm-rosetta). Alternatively, use
-`argopinion` if you'd like to discover other models and backends that are *already
+`argopinion` if you'd like to discover other models that are *already
 compatible* with Claude Code and easily add them to your settings file.
 
 ### Where are all the other models?
 
 I manually curate the default list of models (that's where the `opinion` comes
-from). Newer models are *almost always* more efficient and stronger per coding task,
-and more reliable/performant within coding harnesses.
+from!). Newer models are *almost always* more efficient and stronger per coding task.
 
 They can still be viewed with `ao models list --all --include-non-tools` or on the
 Models Dashboard by toggling `Show all models`.
@@ -104,7 +103,7 @@ Models Dashboard by toggling `Show all models`.
 weaker models for reproducibility, benchmarking, or other relatively fine-grained
 evaluative purposes.
 
-### Does this enable features, logging, statistics, or fix rate-limits?
+### Does Argopinion enable features, display logging or statistics, or fix rate-limits?
 
 No, sorry!
 
