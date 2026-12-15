@@ -1,5 +1,9 @@
 # Argopinion
 
+=======
+
+![Overview](docs/images/overview.png)
+
 Easy model updates, swaps, and recommendations (soon) for ANL AI.
 
 Connect and switch models and services without manually adjusting files or variables.
@@ -34,10 +38,14 @@ Click or copy/paste the link into a browser. Click **CONNECT** on the left side.
 
 ### 1. Connect to an AI provider
 
+![connect](docs/images/connect.png)
+
 New users should start with **Argo**. Click CONNECT on the Argo box. Enter
 your ANL username. Click CONNECT again to save.
 
 ### 2. Connect Harnesses
+
+![Scan](docs/images/scan.png)
 
 Detects local harnesses like Claude Code and OpenCode. Prepares them
 for syncing with the connected AI providers.
@@ -46,7 +54,11 @@ a. Click **HARNESSES** on the left side.
 
 b. In the Sync Center, click **SCAN FOR HARNESSES**. click **SAVE**.
 
+![Harnesses](docs/images/harnesses.png)
+
 ### 3. Sync Harnesses
+
+![Sync](docs/images/sync.png)
 
 > Backups of configuration files are **ALWAYS** made before adjusting.
 
@@ -77,6 +89,14 @@ Follow the listed directions to enter your API key.
 In a terminal: `pip install alcf-tokens; alcf-tokens login inference`
 
 Back on the webpage, click CONNECT.
+
+## Browse Models
+
+Compare and contrast models from all connected ANL
+AI services. Sort by free, benchmark scores, price
+(soon).
+
+![models](docs/images/models.png)
 
 ## FAQ
 
