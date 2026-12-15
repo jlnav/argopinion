@@ -98,6 +98,12 @@ AI services. Sort by free, benchmark scores, price
 
 ![models](docs/images/models.png)
 
+## Backend Swap
+
+Primarily for Claude Code users.
+
+![swap](docs/images/swap.png)
+
 ## FAQ
 
 ### Why not just use a proxy or router?
