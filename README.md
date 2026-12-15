@@ -21,36 +21,6 @@ Requires Python >= 3.11. Provides two equivalent entry points:
 `argopinion` and the short alias `ao` (e.g. `ao status` ≡ `argopinion status`). Also
 installs `alcf-tokens` for ALCF login.
 
-## FAQ
-
-### Why not just use a proxy or router?
-
-`argopinion` is primarily a *configuration, discovery, and curation* tool
-for keeping your settings and listed models up-to-date. It doesn't perform API
-translation.
-
-For example, if you'd like to use OpenAI models with Claude Code, use
-[LLM-Rosetta](https://github.com/Oaklight/llm-rosetta). Alternatively, use
-`argopinion` if you'd like to discover other models and backends that are *already
-compatible* with Claude Code and easily add them to your settings file.
-
-### Where are all the other models?
-
-I manually curate the default list of models (that's where the `opinion` comes
-from). Newer models are *almost always* more efficient and stronger per coding task,
-and more reliable/performant within coding harnesses.
-
-They can still be viewed with `ao models list --all --include-non-tools` or on the
-Models Dashboard by toggling `Show all models`.
-
-`argopinion` isn't *especially* intended for researchers or developers using older or
-weaker models for reproducibility, benchmarking, or other relatively fine-grained
-evaluative purposes.
-
-### Does this enable additional features, logging, or statistics?
-
-No, sorry!
-
 ## Quick Start:
 
 ### Start Argopinion
@@ -107,6 +77,36 @@ Follow the listed directions to enter your API key.
 In a terminal: `pip install alcf-tokens; alcf-tokens login inference`
 
 Back on the webpage, click CONNECT.
+
+## FAQ
+
+### Why not just use a proxy or router?
+
+`argopinion` is primarily a *configuration, discovery, and curation* tool
+for keeping your settings and listed models up-to-date. It doesn't perform API
+translation.
+
+For example, if you'd like to use OpenAI models with Claude Code, use
+[LLM-Rosetta](https://github.com/Oaklight/llm-rosetta). Alternatively, use
+`argopinion` if you'd like to discover other models and backends that are *already
+compatible* with Claude Code and easily add them to your settings file.
+
+### Where are all the other models?
+
+I manually curate the default list of models (that's where the `opinion` comes
+from). Newer models are *almost always* more efficient and stronger per coding task,
+and more reliable/performant within coding harnesses.
+
+They can still be viewed with `ao models list --all --include-non-tools` or on the
+Models Dashboard by toggling `Show all models`.
+
+`argopinion` isn't *especially* intended for researchers or developers using older or
+weaker models for reproducibility, benchmarking, or other relatively fine-grained
+evaluative purposes.
+
+### Does this enable features, logging, statistics, or fix rate-limits?
+
+No, sorry!
 
 <!--## HARNESSES-->
 
