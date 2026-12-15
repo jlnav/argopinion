@@ -22,7 +22,7 @@ def recommend_page() -> None:
                 "Soon this tab will ask three quick questions — your role, your task, and your "
                 "budget — then rank models across Argo, AskSage, and ALCF with the cost reasoning "
                 "spelled out (e.g. which pick is free-but-limited, which costs less per token at "
-                "your volume). No fake picks are shown until the real recommender lands."
+                "your volume)."
             ).classes("text-sm text-grey-8")
 
         with ui.row().classes("w-full gap-3 opacity-60"):

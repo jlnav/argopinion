@@ -18,7 +18,7 @@ import json
 from datetime import datetime
 from importlib import resources
 
-from argopinion.data.meta import _key
+from argopinion.data.meta import _BENCHLM_PRICE_SOURCE, _key
 
 VALID_BACKENDS = {"argo", "asksage", "alcf"}
 REQUIRED_FIELDS = (
@@ -34,11 +34,29 @@ REQUIRED_FIELDS = (
 NUMERIC_FIELDS = ("price_in", "price_out", "score", "context_length", "priority")
 
 
+def _document() -> dict:
+    return json.loads(resources.files("argopinion.data").joinpath("model_meta.json").read_text("utf-8"))
+
+
 def _models() -> dict:
-    raw = json.loads(resources.files("argopinion.data").joinpath("model_meta.json").read_text("utf-8"))
+    raw = _document()
     models = raw.get("models")
     assert isinstance(models, dict) and models, "model_meta.json must contain a non-empty 'models' object"
     return models
+
+
+def test_price_provenance_registry_and_markers_are_valid():
+    document = _document()
+    sources = document.get("price_sources")
+    if sources is not None:
+        assert isinstance(sources, dict)
+        assert sources.get("benchlm") == _BENCHLM_PRICE_SOURCE
+    for model_id, entry in document["models"].items():
+        if "price_source" in entry:
+            assert entry["price_source"] == "benchlm", f"{model_id}: invalid compact price source"
+            assert isinstance(sources, dict) and sources.get("benchlm") == _BENCHLM_PRICE_SOURCE
+        if "price_reference_source" in entry:
+            assert entry["price_reference_source"] == _BENCHLM_PRICE_SOURCE, f"{model_id}: invalid legacy source"
 
 
 def test_all_entries_have_required_fields_and_valid_backends():

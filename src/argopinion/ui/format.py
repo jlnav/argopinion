@@ -1,9 +1,14 @@
-"""Pure formatting helpers shared by UI pages (kept NiceGUI-free for tests)."""
+"""NiceGUI-free formatting helpers for ALCF on-prem and BenchLM reference prices."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
+
+PRICE_CAVEAT = (
+    "ALCF on-prem models are free. Prices are in USD per 1M tokens and may differ from provider charges; "
+)
 
 BACKEND_LABELS = {
     "argo": "Argo",
@@ -18,9 +23,31 @@ BACKEND_COLORS = {
 }
 
 
+def is_alcf(model: Any) -> bool:
+    """Recognize ALCF backend and provider identifiers, including cluster forms."""
+    return any(
+        str(getattr(model, field, "") or "").lower().split("-", 1)[0] == "alcf"
+        for field in ("backend", "provider")
+    )
+
+
 def backend_of(model: Any) -> str:
+    if is_alcf(model):
+        return "alcf"
     provider = str(getattr(model, "provider", "") or "")
     return provider.split("-", 1)[0] if provider else "unknown"
+
+
+def model_is_free(model: Any) -> bool:
+    return is_alcf(model) or bool(getattr(model, "is_free", False))
+
+
+def model_input_price(model: Any) -> float | None:
+    return 0.0 if is_alcf(model) else model.benchlm_input_price
+
+
+def model_output_price(model: Any) -> float | None:
+    return 0.0 if is_alcf(model) else model.benchlm_output_price
 
 
 def backend_label(backend: str | None) -> str:
@@ -60,7 +87,10 @@ def shorten(text: str | None, n: int = 160) -> str:
 
 
 def money(value: float | None) -> str:
-    return "—" if value is None else f"${value:.2f}"
+    if value is None:
+        return "—"
+    whole, _, fraction = format(Decimal(str(value)), "f").partition(".")
+    return f"${whole}.{fraction.rstrip('0').ljust(2, '0')}"
 
 
 def short_date(value: datetime | None) -> str:

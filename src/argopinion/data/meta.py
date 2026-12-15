@@ -3,6 +3,8 @@
 - ``load_meta()``     → {normalized key: meta dict} from the bundled file.
 - ``merge_meta(ms)``  → merges bundled meta into provider-supplied ``ModelInfo``s; meta is the
   source of truth for its own fields, matched per normalized id scoped to the model's backend.
+- BenchLM price provenance is recomputed per price field on every merge, never inherited from cache.
+  Compact source markers require a matching root registry; legacy URLs remain supported.
 
 Benchmark scores in the bundled file come from BenchLM (https://benchlm.ai), licensed
 CC BY-NC 4.0 ("Data from BenchLM.ai")``.
@@ -18,7 +20,9 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from ..providers.base import ModelInfo
 
-_META_FIELDS = ("display_name", "price_in", "price_out", "score", "context_length", "recommended", "priority")
+_META_FIELDS = ("display_name", "price_in", "price_out", "score", "context_length", "recommended", "priority",
+                "price_reference_source", "price_source")
+_BENCHLM_PRICE_SOURCE = "https://benchlm.ai/data/pricing.json"
 
 _UNSET = object()  # sentinel: distinguishes 'absent' from explicit null in merge_meta
 
@@ -75,10 +79,16 @@ def _load_bundled() -> dict[str, list[dict[str, Any]]]:
     """
     raw = json.loads(resources.files(__package__).joinpath("model_meta.json").read_text("utf-8"))
     out: dict[str, list[dict[str, Any]]] = {}
+    sources = raw.get("price_sources")
+    registry_valid = isinstance(sources, dict) and sources.get("benchlm") == _BENCHLM_PRICE_SOURCE
     for model_id, entry in (raw.get("models") or {}).items():
         if not isinstance(entry, dict):
             continue
         rec = {f: entry[f] for f in _META_FIELDS if f in entry}
+        if "price_source" in entry:
+            rec["_resolved_price_source"] = (
+                _BENCHLM_PRICE_SOURCE if registry_valid and entry["price_source"] == "benchlm" else None
+            )
         backends: list[str] = []
         for b in entry.get("backends") or []:
             b = str(b).strip().lower()
@@ -87,6 +97,13 @@ def _load_bundled() -> dict[str, list[dict[str, Any]]]:
         rec["backends"] = backends
         out.setdefault(_key(model_id), []).append(rec)
     return out
+
+
+def _price_source(entry: dict[str, Any]) -> Any:
+    """Resolve provenance without falling back to legacy when a compact marker is present."""
+    if "price_source" in entry:
+        return entry.get("_resolved_price_source")
+    return entry.get("price_reference_source")
 
 
 def _merge_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
@@ -108,6 +125,9 @@ def _merge_entries(entries: list[dict[str, Any]]) -> dict[str, Any]:
             merged[f] = min(priorities) if priorities else (vals[0] if vals else None)
         else:
             merged[f] = vals[0] if vals else None
+            if f in ("price_in", "price_out"):
+                selected = next(e for e in entries if f in e and e[f] == merged[f])
+                merged[f"_{f}_source"] = _price_source(selected)
     return merged
 
 
@@ -151,8 +171,12 @@ def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
     Field semantics: an absent key leaves the model untouched; an explicit ``null``
     clears the field (so withdrawn Benchmark values and dropped prices propagate to
     cached catalogs instead of lingering); a non-numeric value such as ``"N/A"`` is
-    skipped (not fatal).
+    skipped (not fatal). BenchLM provenance is set only for valid prices supplied
+    by the selected, source-annotated entry, and is reset even when no entry matches.
     """
+    for m in models:
+        m.benchlm_input_verified = False
+        m.benchlm_output_verified = False
     variants = _load_bundled()
     for m in models:
         entry = _select_entry(variants.get(_key(m.id)), _backend_of(m.provider))
@@ -167,9 +191,17 @@ def merge_meta(models: list[ModelInfo]) -> list[ModelInfo]:
         price_in = _meta_value(entry, "price_in", _to_float)
         if price_in is not _UNSET:
             m.price_input_per_mtok = price_in
+            m.benchlm_input_verified = (
+                price_in is not None
+                and entry.get("_price_in_source", _price_source(entry)) == _BENCHLM_PRICE_SOURCE
+            )
         price_out = _meta_value(entry, "price_out", _to_float)
         if price_out is not _UNSET:
             m.price_output_per_mtok = price_out
+            m.benchlm_output_verified = (
+                price_out is not None
+                and entry.get("_price_out_source", _price_source(entry)) == _BENCHLM_PRICE_SOURCE
+            )
         score = _meta_value(entry, "score", _to_float)
         if score is not _UNSET:
             m.score = score

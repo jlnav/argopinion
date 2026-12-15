@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -34,6 +35,150 @@ def test_bundled_seed_loads():
 def test_merge_fills_display_name_by_normalized_id():
     [m] = meta.merge_meta([_model("openai/gpt-oss-120b")])
     assert m.display_name == "GPT-OSS 120B"
+
+
+def test_bundled_reference_prices_reach_dashboard():
+    from argopinion.ui.components.model_card import table_row
+    from argopinion.ui.format import money
+
+    [model] = meta.merge_meta([_model("gpt-5", provider="asksage", is_free=True)])
+    entry = meta.load_meta()[meta._key("gpt-5")]
+    assert entry["price_in"] is not None and entry["price_out"] is not None
+    row = table_row(model)
+    assert row["price_in"] == money(entry["price_in"])
+    assert row["price_out"] == money(entry["price_out"])
+
+
+def test_price_provenance_is_field_and_backend_scoped(tmp_path, monkeypatch):
+    source = meta._BENCHLM_PRICE_SOURCE
+    entries = {"models": {
+        "gpt-x": {"backends": ["argo"], "price_in": 0, "price_reference_source": source},
+        "gptx": {"backends": ["argo"], "price_out": 4},
+        "GPT_X": {"backends": ["asksage"], "price_in": 2, "price_out": 3},
+    }}
+    (tmp_path / "model_meta.json").write_text(json.dumps(entries))
+    monkeypatch.setattr(meta.resources, "files", lambda package: tmp_path)
+    argo = _model("gpt-x", provider="argo", price_output_per_mtok=8)
+    sage = _model("gpt-x", provider="asksage")
+    other = _model("gpt-x", provider="alcf", price_input_per_mtok=7, benchlm_input_verified=True)
+    meta.merge_meta([argo, sage, other])
+    assert (argo.benchlm_input_price, argo.benchlm_output_price) == (0, None)
+    assert argo.price_output_per_mtok == 4
+    assert (sage.benchlm_input_price, sage.benchlm_output_price) == (None, None)
+    assert (sage.price_input_per_mtok, sage.price_output_per_mtok) == (2, 3)
+    assert other.price_input_per_mtok == 7 and other.benchlm_input_price is None
+
+
+@pytest.mark.parametrize("registry, marker, verified", [
+    ({"benchlm": meta._BENCHLM_PRICE_SOURCE}, "benchlm", True),
+    ({"benchlm": meta._BENCHLM_PRICE_SOURCE, "other": "ignored"}, "benchlm", True),
+    (None, "benchlm", False),
+    ({}, "benchlm", False),
+    ([], "benchlm", False),
+    ({"benchlm": "https://example.invalid/pricing.json"}, "benchlm", False),
+    ({"benchlm": meta._BENCHLM_PRICE_SOURCE + "/"}, "benchlm", False),
+    ({"benchlm": meta._BENCHLM_PRICE_SOURCE}, None, False),
+    ({"benchlm": meta._BENCHLM_PRICE_SOURCE}, "other", False),
+    ({"benchlm": meta._BENCHLM_PRICE_SOURCE}, ["benchlm"], False),
+])
+def test_compact_price_source_fails_closed(tmp_path, monkeypatch, registry, marker, verified):
+    document = {"price_sources": registry, "models": {"gpt-x": {
+        "price_in": 0, "price_out": 2, "price_source": marker,
+        "price_reference_source": meta._BENCHLM_PRICE_SOURCE,
+    }}}
+    (tmp_path / "model_meta.json").write_text(json.dumps(document))
+    monkeypatch.setattr(meta.resources, "files", lambda package: tmp_path)
+    [model] = meta.merge_meta([_model("gpt-x", provider="argo")])
+    assert (model.benchlm_input_verified, model.benchlm_output_verified) == (verified, verified)
+    assert (model.price_input_per_mtok, model.price_output_per_mtok) == (0, 2)
+
+
+def test_compact_legacy_and_missing_source(tmp_path, monkeypatch):
+    document = {"models": {
+        "legacy": {"price_in": 1, "price_reference_source": meta._BENCHLM_PRICE_SOURCE},
+        "compact": {"price_in": 5, "price_source": "benchlm"},
+        "missing": {"price_in": 2},
+        "wrong": {"price_in": 3, "price_reference_source": "https://example.invalid/pricing.json"},
+    }}
+    (tmp_path / "model_meta.json").write_text(json.dumps(document))
+    monkeypatch.setattr(meta.resources, "files", lambda package: tmp_path)
+    legacy, compact, missing, wrong = meta.merge_meta([_model(name, provider="argo")
+                                                        for name in ("legacy", "compact", "missing", "wrong")])
+    assert legacy.benchlm_input_price == 1
+    assert compact.benchlm_input_price is None
+    assert missing.benchlm_input_price is None
+    assert wrong.benchlm_input_price is None
+
+
+def test_compact_collision_provenance_tracks_each_selected_field(tmp_path, monkeypatch):
+    document = {"price_sources": {"benchlm": meta._BENCHLM_PRICE_SOURCE}, "models": {
+        "gpt-x": {"backends": ["argo"], "price_in": 1, "price_source": "invalid",
+                  "price_reference_source": meta._BENCHLM_PRICE_SOURCE},
+        "gptx": {"backends": ["argo"], "price_in": 1, "price_out": 2, "price_source": "benchlm"},
+        "GPT_X": {"backends": ["asksage"], "price_in": 3, "price_source": "benchlm"},
+        "gpt.x": {"price_in": 4, "price_source": "benchlm"},
+    }}
+    (tmp_path / "model_meta.json").write_text(json.dumps(document))
+    monkeypatch.setattr(meta.resources, "files", lambda package: tmp_path)
+    argo, sage, other = meta.merge_meta([_model("gpt-x", provider=p)
+                                        for p in ("argo", "asksage", "alcf")])
+    assert (argo.price_input_per_mtok, argo.benchlm_input_price, argo.benchlm_output_price) == (1, None, 2)
+    assert sage.benchlm_input_price == 3
+    assert other.benchlm_input_price == 4
+    combined = meta.load_meta()["gptx"]
+    assert combined["_price_in_source"] is None
+    assert combined["_price_out_source"] == meta._BENCHLM_PRICE_SOURCE
+
+
+def test_compact_cached_prices_revalidated_on_registry_change(tmp_path, monkeypatch, isolated_home):
+    from argopinion.data.catalog import Catalog, ProviderCatalog, save_catalog
+    from argopinion.services.discovery import get_cached_catalog
+
+    document = {"price_sources": {"benchlm": meta._BENCHLM_PRICE_SOURCE}, "models": {
+        "gpt-x": {"backends": ["argo"], "price_in": 1, "price_out": 2, "price_source": "benchlm"},
+    }}
+    path = tmp_path / "model_meta.json"
+    path.write_text(json.dumps(document))
+    monkeypatch.setattr(meta.resources, "files", lambda package: tmp_path)
+    save_catalog(Catalog(providers={"argo": ProviderCatalog(models=[_model("gpt-x", provider="argo")])}))
+    cached = get_cached_catalog().all_models()[0]
+    assert (cached.benchlm_input_price, cached.benchlm_output_price) == (1, 2)
+    save_catalog(Catalog(providers={"argo": ProviderCatalog(models=[cached], stale=True)}))
+    document["price_sources"]["benchlm"] = "invalid"
+    path.write_text(json.dumps(document))
+    cached = get_cached_catalog().all_models()[0]
+    assert (cached.price_input_per_mtok, cached.price_output_per_mtok) == (1, 2)
+    assert (cached.benchlm_input_price, cached.benchlm_output_price) == (None, None)
+    document["price_sources"]["benchlm"] = meta._BENCHLM_PRICE_SOURCE
+    document["models"]["gpt-x"].update(price_in=None, price_out="N/A")
+    path.write_text(json.dumps(document))
+    cached = get_cached_catalog().all_models()[0]
+    assert (cached.price_input_per_mtok, cached.price_output_per_mtok) == (None, 2)
+    assert (cached.benchlm_input_price, cached.benchlm_output_price) == (None, None)
+
+
+def test_cached_price_markers_revalidated_on_every_read(monkeypatch, isolated_home):
+    from argopinion.data.catalog import Catalog, ProviderCatalog, load_catalog, save_catalog
+    from argopinion.services.discovery import get_cached_catalog
+
+    entries = [{"backends": ["alcf"], "price_in": 1, "price_out": "N/A",
+                "price_reference_source": meta._BENCHLM_PRICE_SOURCE}]
+    monkeypatch.setattr(meta, "_load_bundled", lambda: {"gptx": entries})
+    model = _model("gpt-x", price_input_per_mtok=10, price_output_per_mtok=20,
+                   benchlm_input_verified=True, benchlm_output_verified=True)
+    save_catalog(Catalog(providers={"alcf": ProviderCatalog(models=[model], stale=True)}))
+    raw = load_catalog().all_models()[0]
+    assert raw.benchlm_input_price is None and raw.benchlm_output_price is None
+    cached = get_cached_catalog().all_models()[0]
+    assert (cached.benchlm_input_price, cached.benchlm_output_price) == (1, None)
+    assert cached.price_output_per_mtok == 20
+    save_catalog(Catalog(providers={"alcf": ProviderCatalog(models=[cached], stale=True)}))
+    entries[0].pop("price_in")
+    cached = get_cached_catalog().all_models()[0]
+    assert cached.price_input_per_mtok == 1 and cached.benchlm_input_price is None
+    entries.clear()
+    cached = get_cached_catalog().all_models()[0]
+    assert cached.price_input_per_mtok == 1 and cached.benchlm_input_price is None
 
 
 def test_merge_meta_is_source_of_truth_for_curated_fields(monkeypatch):

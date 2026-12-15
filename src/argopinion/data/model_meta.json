@@ -1,5 +1,8 @@
 {
   "_schema": 1,
+  "price_sources": {
+    "benchlm": "https://benchlm.ai/data/pricing.json"
+  },
   "models": {
     "amsc-d3": {
       "display_name": "amsc-d3",
@@ -16,14 +19,15 @@
     "arcee-ai/Trinity-Large-Thinking-W4A16": {
       "display_name": "arcee-ai/Trinity-Large-Thinking-W4A16",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.25,
+      "price_out": 0.9,
       "context_length": 131072,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 36.8
+      "score": 36.9,
+      "price_source": "benchlm"
     },
     "argonne/AuroraGPT-DPO-UFB-0225": {
       "display_name": "argonne/AuroraGPT-DPO-UFB-0225",
@@ -88,110 +92,119 @@
     "aws-bedrock-gemma-4-26b-a4b-gov": {
       "display_name": "aws-bedrock-gemma-4-26b-a4b-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 37.6
+      "score": 37.6,
+      "price_source": "benchlm"
     },
     "aws-bedrock-gemma-4-31b-gov": {
       "display_name": "aws-bedrock-gemma-4-31b-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 44.9
+      "score": 44.9,
+      "price_source": "benchlm"
     },
     "aws-bedrock-gemma-4-e2b-gov": {
       "display_name": "aws-bedrock-gemma-4-e2b-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 33.9
+      "score": 33.9,
+      "price_source": "benchlm"
     },
     "aws-bedrock-gpt-5-6-luna-gov": {
       "display_name": "aws-bedrock-gpt-5-6-luna-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.2,
+      "price_out": 1.2,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 61
+      "score": 61,
+      "price_source": "benchlm"
     },
     "aws-bedrock-gpt-5-6-terra-gov": {
       "display_name": "aws-bedrock-gpt-5-6-terra-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 12,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 66.4
+      "score": 66.4,
+      "price_source": "benchlm"
     },
     "aws-bedrock-gpt-oss-120b-gov": {
       "display_name": "aws-bedrock-gpt-oss-120b-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 36.8
+      "score": 36.8,
+      "price_source": "benchlm"
     },
     "aws-bedrock-gpt-oss-20b-gov": {
       "display_name": "aws-bedrock-gpt-oss-20b-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 29.6
+      "score": 29.6,
+      "price_source": "benchlm"
     },
     "aws-bedrock-grok-4-3-gov": {
       "display_name": "aws-bedrock-grok-4-3-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.25,
+      "price_out": 2.5,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 45.6
+      "score": 45.5,
+      "price_source": "benchlm"
     },
     "aws-bedrock-grok-4-6-gov": {
       "display_name": "aws-bedrock-grok-4-6-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 6,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 65.3
+      "score": 65.3,
+      "price_source": "benchlm"
     },
     "aws-bedrock-grok-4-7-gov": {
       "display_name": "aws-bedrock-grok-4-7-gov",
@@ -244,14 +257,15 @@
     "aws-bedrock-nemotron-super-3-120b-gov": {
       "display_name": "aws-bedrock-nemotron-super-3-120b-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 25.8
+      "score": 25.8,
+      "price_source": "benchlm"
     },
     "beam-1.0-bf16": {
       "display_name": "Beam 1.0 (bf16)",
@@ -263,7 +277,8 @@
         "alcf"
       ],
       "recommended": true,
-      "score": 42.7
+      "score": 42.5,
+      "price_source": "benchlm"
     },
     "beam-1.0-fp8": {
       "display_name": "Beam 1.0 FP8",
@@ -276,247 +291,268 @@
       ],
       "recommended": true,
       "priority": 8,
-      "score": 42.7
+      "score": 42.5,
+      "price_source": "benchlm"
     },
     "claude-fable-5-1": {
       "display_name": "claude-fable-5-1",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 10,
+      "price_out": 50,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 78.6
+      "score": 78.6,
+      "price_source": "benchlm"
     },
     "claude-fable-5-2": {
       "display_name": "claude-fable-5-2",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 8,
+      "price_out": 40,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 93.3
+      "score": 93.3,
+      "price_source": "benchlm"
     },
     "claude-haiku-4-5": {
       "display_name": "claude-haiku-4-5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1,
+      "price_out": 5,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 33.6
+      "score": 33.6,
+      "price_source": "benchlm"
     },
     "claude-haiku-5-5": {
       "display_name": "Claude Haiku 5.5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.1,
+      "price_out": 0.5,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": true,
-      "score": 63.3
+      "score": 63.2,
+      "price_source": "benchlm"
     },
     "claude-opus-4-5": {
       "display_name": "claude-opus-4-5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 25,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 54.2
+      "score": 54.3,
+      "price_source": "benchlm"
     },
     "claude-opus-4-6": {
       "display_name": "claude-opus-4-6",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 25,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 59.6
+      "score": 59.6,
+      "price_source": "benchlm"
     },
     "claude-opus-4-7": {
       "display_name": "claude-opus-4-7",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 25,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 63.1
+      "score": 63.1,
+      "price_source": "benchlm"
     },
     "claude-opus-4-8": {
       "display_name": "claude-opus-4-8",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 25,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 66.4
+      "score": 66.4,
+      "price_source": "benchlm"
     },
     "claude-opus-5": {
       "display_name": "claude-opus-5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 25,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 74.9
+      "score": 75,
+      "price_source": "benchlm"
     },
     "claude-opus-5-5": {
       "display_name": "claude-opus-5-5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 4,
+      "price_out": 20,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 82.4
+      "score": 82.4,
+      "price_source": "benchlm"
     },
     "claude-opus-5-5-gov": {
       "display_name": "claude-opus-5-5-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 4,
+      "price_out": 20,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 82.4
+      "score": 82.4,
+      "price_source": "benchlm"
     },
     "claude-opus-5-gov": {
       "display_name": "claude-opus-5-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 25,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 74.9
+      "score": 75,
+      "price_source": "benchlm"
     },
     "claude-sonnet-4-5": {
       "display_name": "claude-sonnet-4-5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 3,
+      "price_out": 15,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 46.8
+      "score": 46.8,
+      "price_source": "benchlm"
     },
     "claude-sonnet-4-5-vertex": {
       "display_name": "claude-sonnet-4-5-vertex",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 3,
+      "price_out": 15,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 46.8
+      "score": 46.8,
+      "price_source": "benchlm"
     },
     "claude-sonnet-4-6": {
       "display_name": "claude-sonnet-4-6",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 3,
+      "price_out": 15,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 53.9
+      "score": 53.9,
+      "price_source": "benchlm"
     },
     "claude-sonnet-5": {
       "display_name": "Claude Sonnet 5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 61
+      "score": 61,
+      "price_source": "benchlm"
     },
     "claude-sonnet-5-5-gov": {
       "display_name": "claude-sonnet-5-5-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 77.5
+      "score": 77.4,
+      "price_source": "benchlm"
     },
     "claudehaiku55": {
       "display_name": "Claude Haiku 5.5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.1,
+      "price_out": 0.5,
       "context_length": null,
       "backends": [
         "argo"
       ],
       "recommended": true,
-      "score": 63.3
+      "score": 63.2,
+      "price_source": "benchlm"
     },
     "claudeopus55": {
       "display_name": "Claude Opus 5.5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 4,
+      "price_out": 20,
       "context_length": null,
       "backends": [
         "argo"
       ],
       "recommended": true,
-      "score": 82.4
+      "score": 82.4,
+      "price_source": "benchlm"
     },
     "claudesonnet55": {
       "display_name": "Claude Sonnet 5.5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "argo"
       ],
       "recommended": true,
-      "score": 77.5
+      "score": 77.4,
+      "price_source": "benchlm"
     },
     "dinov3": {
       "display_name": "dinov3",
@@ -545,39 +581,42 @@
     "gemini38flash": {
       "display_name": "Gemini 3.8 Flash",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.75,
+      "price_out": 3.75,
       "context_length": null,
       "backends": [
         "argo"
       ],
       "recommended": false,
-      "score": 67.9
+      "score": 67.9,
+      "price_source": "benchlm"
     },
     "gemini4argon": {
       "display_name": "Gemini 4 Argon",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 4,
+      "price_out": 20,
       "context_length": null,
       "backends": [
         "argo"
       ],
       "recommended": true,
-      "score": 79.4
+      "score": 79.3,
+      "price_source": "benchlm"
     },
     "gemma-4-31B-it": {
       "display_name": "Gemma 4 31B IT",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "alcf"
       ],
       "recommended": true,
       "priority": 3,
-      "score": 44.9
+      "score": 44.9,
+      "price_source": "benchlm"
     },
     "genslm-test/genslm-esmc-300M-aminoacid": {
       "display_name": "genslm-test/genslm-esmc-300M-aminoacid",
@@ -750,244 +789,264 @@
     "google/gemma-3-27b-it": {
       "display_name": "google/gemma-3-27b-it",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 32768,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 33.6
+      "score": 33.6,
+      "price_source": "benchlm"
     },
     "google/gemma-4-26B-A4B-it": {
       "display_name": "google/gemma-4-26B-A4B-it",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 262144,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 37.6
+      "score": 37.6,
+      "price_source": "benchlm"
     },
     "google/gemma-4-31B-it": {
       "display_name": "Gemma 4 31B IT",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 128000,
       "backends": [
         "alcf"
       ],
       "recommended": true,
       "priority": 3,
-      "score": 44.9
+      "score": 44.9,
+      "price_source": "benchlm"
     },
     "google/gemma-4-31B-it-262k": {
       "display_name": "Gemma 4 31B IT (262K)",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 262144,
       "backends": [
         "alcf"
       ],
       "recommended": true,
       "priority": 4,
-      "score": 44.9
+      "score": 44.9,
+      "price_source": "benchlm"
     },
     "google/gemma-4-E4B-it": {
       "display_name": "Gemma 4 E4B IT",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 33.8
+      "score": 33.8,
+      "price_source": "benchlm"
     },
     "gpt-4.1": {
       "display_name": "gpt-4.1",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 8,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 38.2
+      "score": 38.2,
+      "price_source": "benchlm"
     },
     "gpt-4.1-gov": {
       "display_name": "gpt-4.1-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 8,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 38.2
+      "score": 38.2,
+      "price_source": "benchlm"
     },
     "gpt-4.1-mini": {
       "display_name": "gpt-4.1-mini",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.4,
+      "price_out": 1.6,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 32.9
+      "score": 33,
+      "price_source": "benchlm"
     },
     "gpt-4.1-mini-gov": {
       "display_name": "gpt-4.1-mini-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.4,
+      "price_out": 1.6,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 32.9
+      "score": 33,
+      "price_source": "benchlm"
     },
     "gpt-4.1-nano": {
       "display_name": "gpt-4.1-nano",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.1,
+      "price_out": 0.4,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 22.5
+      "score": 22.4,
+      "price_source": "benchlm"
     },
     "gpt-5": {
       "display_name": "gpt-5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.25,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 55.5
+      "score": 55.5,
+      "price_source": "benchlm"
     },
     "gpt-5-mini": {
       "display_name": "gpt-5-mini",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.25,
+      "price_out": 2,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 41.8
+      "score": 41.8,
+      "price_source": "benchlm"
     },
     "gpt-5-nano": {
       "display_name": "gpt-5-nano",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.05,
+      "price_out": 0.4,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 41.2
+      "score": 41.2,
+      "price_source": "benchlm"
     },
     "gpt-5.1": {
       "display_name": "gpt-5.1",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.25,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 52.2
+      "score": 52.2,
+      "price_source": "benchlm"
     },
     "gpt-5.1-gov": {
       "display_name": "gpt-5.1-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.25,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 52.2
+      "score": 52.2,
+      "price_source": "benchlm"
     },
     "gpt-5.2": {
       "display_name": "gpt-5.2",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.75,
+      "price_out": 14,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 59.8
+      "score": 59.8,
+      "price_source": "benchlm"
     },
     "gpt-5.4": {
       "display_name": "gpt-5.4",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2.5,
+      "price_out": 15,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 63.1
+      "score": 63.1,
+      "price_source": "benchlm"
     },
     "gpt-5.4-gov": {
       "display_name": "gpt-5.4-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2.5,
+      "price_out": 15,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 63.1
+      "score": 63.1,
+      "price_source": "benchlm"
     },
     "gpt-5.4-gov-dow": {
       "display_name": "gpt-5.4-gov-dow",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2.5,
+      "price_out": 15,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 63.1
+      "score": 63.1,
+      "price_source": "benchlm"
     },
     "gpt-5.4-gov-ic": {
       "display_name": "gpt-5.4-gov-ic",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2.5,
+      "price_out": 15,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 63.1
+      "score": 63.1,
+      "price_source": "benchlm"
     },
     "gpt-5.4-mini-sec": {
       "display_name": "gpt-5.4-mini-sec",
@@ -1004,14 +1063,15 @@
     "gpt-5.4-nano": {
       "display_name": "gpt-5.4-nano",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.2,
+      "price_out": 1.25,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 43.6
+      "score": 43.6,
+      "price_source": "benchlm"
     },
     "gpt-5.4-sec": {
       "display_name": "gpt-5.4-sec",
@@ -1028,195 +1088,211 @@
     "gpt-5.5": {
       "display_name": "gpt-5.5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 30,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 69.3
+      "score": 69.3,
+      "price_source": "benchlm"
     },
     "gpt-5.6-luna": {
       "display_name": "GPT-5.6-luna",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.2,
+      "price_out": 1.2,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 61
+      "score": 61,
+      "price_source": "benchlm"
     },
     "gpt-5.6-luna-gov": {
       "display_name": "gpt-5.6-luna-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.2,
+      "price_out": 1.2,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 61
+      "score": 61,
+      "price_source": "benchlm"
     },
     "gpt-5.6-luna-gov-dow": {
       "display_name": "gpt-5.6-luna-gov-dow",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.2,
+      "price_out": 1.2,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 61
+      "score": 61,
+      "price_source": "benchlm"
     },
     "gpt-5.6-luna-gov-ic": {
       "display_name": "gpt-5.6-luna-gov-ic",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.2,
+      "price_out": 1.2,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 61
+      "score": 61,
+      "price_source": "benchlm"
     },
     "gpt-5.6-sol": {
       "display_name": "gpt-5.6-sol",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 30,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 73.5
+      "score": 73.5,
+      "price_source": "benchlm"
     },
     "gpt-5.6-sol-gov": {
       "display_name": "gpt-5.6-sol-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 30,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 73.5
+      "score": 73.5,
+      "price_source": "benchlm"
     },
     "gpt-5.6-terra": {
       "display_name": "GPT-5.6-terra",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 12,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 66.4
+      "score": 66.4,
+      "price_source": "benchlm"
     },
     "gpt-5.6-terra-gov": {
       "display_name": "gpt-5.6-terra-gov",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 12,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 66.4
+      "score": 66.4,
+      "price_source": "benchlm"
     },
     "gpt-6-astra": {
       "display_name": "gpt-6-astra",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 10,
+      "price_out": 50,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 83.8
+      "score": 83.7,
+      "price_source": "benchlm"
     },
     "gpt-6-luna": {
       "display_name": "GPT-6-luna",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.1,
+      "price_out": 0.5,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": true,
       "priority": 1,
-      "score": 61.3
+      "score": 61.3,
+      "price_source": "benchlm"
     },
     "gpt-6-sol": {
       "display_name": "gpt-6-sol",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 73.8
+      "score": 73.8,
+      "price_source": "benchlm"
     },
     "gpt-6.1-sol": {
       "display_name": "gpt-6.1-sol",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 81
+      "score": 81,
+      "price_source": "benchlm"
     },
     "gpt-6.1-terra": {
       "display_name": "GPT-6.1-terra",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1,
+      "price_out": 5,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": true,
-      "score": 80.7
+      "score": 80.7,
+      "price_source": "benchlm"
     },
     "gpt-6.2-astra": {
       "display_name": "gpt-6.2-astra",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 8,
+      "price_out": 40,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 91.3
+      "score": 91.4,
+      "price_source": "benchlm"
     },
     "gpt-6.2-sol": {
       "display_name": "gpt-6.2-sol",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 85.5
+      "score": 85.5,
+      "price_source": "benchlm"
     },
     "gpt-image-2-com": {
       "display_name": "gpt-image-2-com",
@@ -1233,26 +1309,28 @@
     "gpt-o3": {
       "display_name": "gpt-o3",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 8,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 55.8
+      "score": 55.8,
+      "price_source": "benchlm"
     },
     "gpt-o3-mini": {
       "display_name": "gpt-o3-mini",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.1,
+      "price_out": 4.4,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": 43.7
+      "score": 43.7,
+      "price_source": "benchlm"
     },
     "gpt-o3-mini-gov": {
       "display_name": "gpt-o3-mini-gov",
@@ -1269,90 +1347,97 @@
     "gpt-o4-mini": {
       "display_name": "gpt-o4-mini",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.1,
+      "price_out": 4.4,
       "context_length": null,
       "backends": [
         "asksage"
       ],
       "recommended": false,
-      "score": null
+      "score": null,
+      "price_source": "benchlm"
     },
     "gpt-oss-120b": {
       "display_name": "GPT-OSS 120B",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "alcf"
       ],
       "recommended": false,
       "priority": 5,
-      "score": 36.8
+      "score": 36.8,
+      "price_source": "benchlm"
     },
     "gpt61sol": {
       "display_name": "GPT-6.1-sol",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "context_length": null,
       "backends": [
         "argo"
       ],
       "recommended": false,
-      "score": 81
+      "score": 81,
+      "price_source": "benchlm"
     },
     "gpt61terra": {
       "display_name": "GPT-6.1-terra",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1,
+      "price_out": 5,
       "context_length": null,
       "backends": [
         "argo"
       ],
       "recommended": true,
-      "score": 80.7
+      "score": 80.7,
+      "price_source": "benchlm"
     },
     "gpt6luna": {
       "display_name": "GPT-6-luna",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.1,
+      "price_out": 0.5,
       "context_length": null,
       "backends": [
         "argo"
       ],
       "recommended": true,
       "priority": 1,
-      "score": 61.3
+      "score": 61.3,
+      "price_source": "benchlm"
     },
     "inkling-2-small": {
       "display_name": "Inkling 2 Small NVFP4",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.3,
+      "price_out": 1,
       "context_length": 1048576,
       "backends": [
         "alcf"
       ],
       "recommended": true,
       "priority": 2,
-      "score": 65.8
+      "score": 65.3,
+      "price_source": "benchlm"
     },
     "inkling-bf16": {
       "display_name": "Inkling (bf16)",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.87,
+      "price_out": 4.68,
       "context_length": null,
       "backends": [
         "alcf"
       ],
       "recommended": false,
       "priority": 6,
-      "score": 48.3
+      "score": 48.3,
+      "price_source": "benchlm"
     },
     "meta-llama/Llama-3.2-90B-Vision-Instruct": {
       "display_name": "meta-llama/Llama-3.2-90B-Vision-Instruct",
@@ -1381,38 +1466,41 @@
     "meta-llama/Llama-4-Maverick-17B-128E-Instruct": {
       "display_name": "meta-llama/Llama-4-Maverick-17B-128E-Instruct",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 16384,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 31.1
+      "score": 31.1,
+      "price_source": "benchlm"
     },
     "meta-llama/Llama-4-Scout-17B-16E-Instruct": {
       "display_name": "meta-llama/Llama-4-Scout-17B-16E-Instruct",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 32768,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 33.8
+      "score": 33.9,
+      "price_source": "benchlm"
     },
     "meta-llama/Meta-Llama-3.1-405B-Instruct": {
       "display_name": "meta-llama/Meta-Llama-3.1-405B-Instruct",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 24576,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": null
+      "score": null,
+      "price_source": "benchlm"
     },
     "meta-llama/Meta-Llama-3.1-70B-Instruct": {
       "display_name": "meta-llama/Meta-Llama-3.1-70B-Instruct",
@@ -1441,40 +1529,43 @@
     "Mistral-Large-3-675B-Instruct-2512": {
       "display_name": "Mistral Large 3 675B Instruct (2512)",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.5,
+      "price_out": 1.5,
       "context_length": null,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 32.3
+      "score": 32.4,
+      "price_source": "benchlm"
     },
     "mistral-large-4": {
       "display_name": "Mistral Large 4 FP8",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.7,
+      "price_out": 2.1,
       "context_length": 1048576,
       "backends": [
         "alcf"
       ],
       "recommended": true,
       "priority": 7,
-      "score": 55.8
+      "score": 55.9,
+      "price_source": "benchlm"
     },
     "mistral-large-4-nvfp4": {
       "display_name": "Mistral Large 4 NVFP4",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.7,
+      "price_out": 2.1,
       "context_length": 1048576,
       "backends": [
         "alcf"
       ],
       "recommended": true,
       "priority": 7,
-      "score": 55.8
+      "score": 55.9,
+      "price_source": "benchlm"
     },
     "mistralai/Devstral-2-123B-Instruct-2512": {
       "display_name": "mistralai/Devstral-2-123B-Instruct-2512",
@@ -1510,19 +1601,21 @@
         "alcf"
       ],
       "recommended": false,
-      "score": 32
+      "score": 32.1,
+      "price_source": "benchlm"
     },
     "mistralai/Mixtral-8x22B-Instruct-v0.1": {
       "display_name": "mistralai/Mixtral-8x22B-Instruct-v0.1",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 16384,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 41.1
+      "score": 41.1,
+      "price_source": "benchlm"
     },
     "muse-spark-bf16": {
       "display_name": "Muse Spark (bf16)",
@@ -1535,19 +1628,21 @@
       ],
       "recommended": true,
       "priority": 1,
-      "score": 54.6
+      "score": 54.6,
+      "price_source": "benchlm"
     },
     "nemotron-3-ultra": {
       "display_name": "nemotron-3-ultra",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 1048576,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 48.5
+      "score": 48.2,
+      "price_source": "benchlm"
     },
     "nemotron-35-super-vl": {
       "display_name": "NVIDIA Nemotron 3.5 Super VL 120B-A12B BF16",
@@ -1560,44 +1655,48 @@
       ],
       "recommended": true,
       "priority": 9,
-      "score": 45.6
+      "score": 46.5,
+      "price_source": "benchlm"
     },
     "nvidia/nemotron-3-super-120b": {
       "display_name": "nvidia/nemotron-3-super-120b",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 262144,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 25.8
+      "score": 25.8,
+      "price_source": "benchlm"
     },
     "openai/gpt-oss-120b": {
       "display_name": "GPT-OSS 120B",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": null,
       "backends": [
         "alcf"
       ],
       "recommended": false,
       "priority": 5,
-      "score": 36.8
+      "score": 36.8,
+      "price_source": "benchlm"
     },
     "openai/gpt-oss-20b": {
       "display_name": "openai/gpt-oss-20b",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0,
+      "price_out": 0,
       "context_length": 65536,
       "backends": [
         "alcf"
       ],
       "recommended": false,
-      "score": 29.6
+      "score": 29.6,
+      "price_source": "benchlm"
     },
     "Salesforce/SFR-Embedding-Mistral": {
       "display_name": "Salesforce/SFR-Embedding-Mistral",
@@ -1625,16 +1724,17 @@
     },
     "ergo": {
       "display_name": "Amazon Ergo MXFP4",
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1,
+      "price_out": 3,
       "context_length": 1048576,
       "backends": [
         "alcf"
       ],
       "recommended": true,
       "priority": 2,
-      "score": 71.2,
-      "released": null
+      "score": 69.5,
+      "released": null,
+      "price_source": "benchlm"
     },
     "gemini25pro": {
       "backends": [
@@ -1642,11 +1742,12 @@
       ],
       "display_name": "Gemini 2.5 Pro",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.25,
+      "price_out": 10,
       "score": 45.1,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gemini25flash": {
       "backends": [
@@ -1654,11 +1755,12 @@
       ],
       "display_name": "Gemini 2.5 Flash",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.3,
+      "price_out": 2.5,
       "score": 44.5,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "claudehaiku45": {
       "backends": [
@@ -1666,11 +1768,12 @@
       ],
       "display_name": "Claude Haiku 4.5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1,
+      "price_out": 5,
       "score": 33.6,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gemini31flashlite": {
       "backends": [
@@ -1678,11 +1781,12 @@
       ],
       "display_name": "Gemini 3.1 Flash Lite",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.25,
+      "price_out": 1.5,
       "score": 42.5,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "claudeopus41": {
       "backends": [
@@ -1702,11 +1806,12 @@
       ],
       "display_name": "Claude Opus 4.5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 54.2,
+      "price_in": 5,
+      "price_out": 25,
+      "score": 54.3,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gemini35flash": {
       "backends": [
@@ -1714,11 +1819,12 @@
       ],
       "display_name": "Gemini 3.5 Flash",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.5,
+      "price_out": 9,
       "score": 59.8,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "claudeopus46": {
       "backends": [
@@ -1726,11 +1832,12 @@
       ],
       "display_name": "Claude Opus 4.6",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 25,
       "score": 59.6,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt4o": {
       "backends": [
@@ -1738,11 +1845,12 @@
       ],
       "display_name": "GPT-4o",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2.5,
+      "price_out": 10,
       "score": 31.4,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt41": {
       "backends": [
@@ -1750,11 +1858,12 @@
       ],
       "display_name": "GPT-4.1",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 8,
       "score": 38.2,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt41nano": {
       "backends": [
@@ -1762,11 +1871,12 @@
       ],
       "display_name": "GPT-4.1-nano",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 22.5,
+      "price_in": 0.1,
+      "price_out": 0.4,
+      "score": 22.4,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt41mini": {
       "backends": [
@@ -1774,11 +1884,12 @@
       ],
       "display_name": "GPT-4.1-mini",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 32.9,
+      "price_in": 0.4,
+      "price_out": 1.6,
+      "score": 33,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gemini4neon": {
       "backends": [
@@ -1786,11 +1897,12 @@
       ],
       "display_name": "Gemini 4 Neon",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 92.5,
+      "price_in": 3,
+      "price_out": 15,
+      "score": 92.4,
       "context_length": null,
-      "recommended": true
+      "recommended": true,
+      "price_source": "benchlm"
     },
     "gemini35flashlite": {
       "backends": [
@@ -1798,11 +1910,12 @@
       ],
       "display_name": "Gemini 3.5 Flash Lite",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 48,
+      "price_in": 0.3,
+      "price_out": 2.5,
+      "score": 48.1,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gemini36flash": {
       "backends": [
@@ -1810,11 +1923,12 @@
       ],
       "display_name": "Gemini 3.6 Flash",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.75,
+      "price_out": 3.75,
       "score": 61.8,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "claudeopus47": {
       "backends": [
@@ -1822,11 +1936,12 @@
       ],
       "display_name": "Claude Opus 4.7",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 25,
       "score": 63.1,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt5": {
       "backends": [
@@ -1834,11 +1949,12 @@
       ],
       "display_name": "GPT-5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.25,
+      "price_out": 10,
       "score": 55.5,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt54nano": {
       "backends": [
@@ -1846,11 +1962,12 @@
       ],
       "display_name": "GPT-5.4-nano",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.2,
+      "price_out": 1.25,
       "score": 43.6,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gemini4hydrogen": {
       "backends": [
@@ -1858,11 +1975,12 @@
       ],
       "display_name": "Gemini 4 Hydrogen",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 79.1,
+      "price_in": 1.5,
+      "price_out": 7.5,
+      "score": 79,
       "context_length": null,
-      "recommended": true
+      "recommended": true,
+      "price_source": "benchlm"
     },
     "gpt51": {
       "backends": [
@@ -1870,11 +1988,12 @@
       ],
       "display_name": "GPT-5.1",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.25,
+      "price_out": 10,
       "score": 52.2,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt52": {
       "backends": [
@@ -1882,11 +2001,12 @@
       ],
       "display_name": "GPT-5.2",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.75,
+      "price_out": 14,
       "score": 59.8,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt5nano": {
       "backends": [
@@ -1894,11 +2014,12 @@
       ],
       "display_name": "GPT-5-nano",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.05,
+      "price_out": 0.4,
       "score": 41.2,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt62astra": {
       "backends": [
@@ -1906,11 +2027,12 @@
       ],
       "display_name": "GPT-6.2 Astra",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 91.3,
+      "price_in": 8,
+      "price_out": 40,
+      "score": 91.4,
       "context_length": null,
-      "recommended": true
+      "recommended": true,
+      "price_source": "benchlm"
     },
     "gpt5mini": {
       "backends": [
@@ -1918,11 +2040,12 @@
       ],
       "display_name": "GPT-5-mini",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.25,
+      "price_out": 2,
       "score": 41.8,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gemini37flash": {
       "backends": [
@@ -1930,11 +2053,12 @@
       ],
       "display_name": "Gemini 3.7 Flash",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 66.6,
+      "price_in": 0.75,
+      "price_out": 3.75,
+      "score": 66.7,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gemini4carbon": {
       "backends": [
@@ -1942,11 +2066,12 @@
       ],
       "display_name": "Gemini 4 Carbon",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 4,
+      "price_out": 20,
       "score": 88.6,
       "context_length": null,
-      "recommended": true
+      "recommended": true,
+      "price_source": "benchlm"
     },
     "claudeopus48": {
       "backends": [
@@ -1954,11 +2079,12 @@
       ],
       "display_name": "Claude Opus 4.8",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 25,
       "score": 66.4,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt54": {
       "backends": [
@@ -1966,11 +2092,12 @@
       ],
       "display_name": "GPT-5.4",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2.5,
+      "price_out": 15,
       "score": 63.1,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt54mini": {
       "backends": [
@@ -1978,11 +2105,12 @@
       ],
       "display_name": "GPT-5.4-mini",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.75,
+      "price_out": 4.5,
       "score": 49.9,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt62sol": {
       "backends": [
@@ -1990,11 +2118,12 @@
       ],
       "display_name": "GPT-6.2 Sol",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "score": 85.5,
       "context_length": null,
-      "recommended": true
+      "recommended": true,
+      "price_source": "benchlm"
     },
     "gpt6astra": {
       "backends": [
@@ -2002,11 +2131,12 @@
       ],
       "display_name": "GPT-6 Astra",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 83.8,
+      "price_in": 10,
+      "price_out": 50,
+      "score": 83.7,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpto1": {
       "backends": [
@@ -2026,11 +2156,12 @@
       ],
       "display_name": "o3-mini",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": null,
+      "price_in": 1.1,
+      "price_out": 4.4,
+      "score": 43.7,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpto3": {
       "backends": [
@@ -2038,11 +2169,12 @@
       ],
       "display_name": "o3",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": null,
+      "price_in": 2,
+      "price_out": 8,
+      "score": 55.8,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt6sol": {
       "backends": [
@@ -2050,11 +2182,12 @@
       ],
       "display_name": "GPT-6 Sol",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "score": 73.8,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpto4mini": {
       "backends": [
@@ -2062,11 +2195,12 @@
       ],
       "display_name": "o4-mini",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 1.1,
+      "price_out": 4.4,
       "score": null,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt56terra": {
       "backends": [
@@ -2074,11 +2208,12 @@
       ],
       "display_name": "GPT-5.6 Terra",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 12,
       "score": 66.4,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt56sol": {
       "backends": [
@@ -2086,11 +2221,12 @@
       ],
       "display_name": "GPT-5.6 Sol",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 30,
       "score": 73.5,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt56luna": {
       "backends": [
@@ -2098,11 +2234,12 @@
       ],
       "display_name": "GPT-5.6 Luna",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 0.2,
+      "price_out": 1.2,
       "score": 61,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "gpt55": {
       "backends": [
@@ -2110,11 +2247,12 @@
       ],
       "display_name": "GPT-5.5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 5,
+      "price_out": 30,
       "score": 69.3,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "claudeopus5": {
       "backends": [
@@ -2122,11 +2260,12 @@
       ],
       "display_name": "Claude Opus 5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
-      "score": 74.9,
+      "price_in": 5,
+      "price_out": 25,
+      "score": 75,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "claudesonnet45": {
       "backends": [
@@ -2134,11 +2273,12 @@
       ],
       "display_name": "Claude Sonnet 4.5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 3,
+      "price_out": 15,
       "score": 46.8,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "claudesonnet5": {
       "backends": [
@@ -2146,11 +2286,12 @@
       ],
       "display_name": "Claude Sonnet 5",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 2,
+      "price_out": 10,
       "score": 61,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     },
     "claudesonnet46": {
       "backends": [
@@ -2158,11 +2299,12 @@
       ],
       "display_name": "Claude Sonnet 4.6",
       "released": null,
-      "price_in": null,
-      "price_out": null,
+      "price_in": 3,
+      "price_out": 15,
       "score": 53.9,
       "context_length": null,
-      "recommended": false
+      "recommended": false,
+      "price_source": "benchlm"
     }
   }
 }

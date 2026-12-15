@@ -1,7 +1,5 @@
 # Argopinion
 
-=======
-
 ![Overview](docs/images/overview.png)
 
 Easy model updates, swaps, and recommendations (soon) for ANL AI.
@@ -92,9 +90,8 @@ Back on the webpage, click CONNECT.
 
 ## Browse Models
 
-Compare and contrast models from all connected ANL
-AI services. Sort by free, benchmark scores, price
-(soon).
+Compare and contrast models from all connected ANL AI services. Filter by free tier
+and sort by benchmark score or price.
 
 ![models](docs/images/models.png)
 
@@ -127,7 +124,7 @@ compatible* with Claude Code and easily add them to your settings file.
 ### Where are all the other models?
 
 I manually curate the default list of models (that's where the `opinion` comes
-from!). Newer models are *almost always* more efficient and stronger per coding task.
+from!). Newer models are *almost always* more efficient and stronger per task.
 
 They can still be viewed with `ao models list --all --include-non-tools` or on the
 Models Dashboard by toggling `Show all models`.
@@ -135,6 +132,10 @@ Models Dashboard by toggling `Show all models`.
 `argopinion` isn't *especially* intended for researchers or developers using older or
 weaker models for reproducibility, benchmarking, or other relatively fine-grained
 evaluative purposes.
+
+### Why are AskSage models with non-zero pricing listed as "free"?
+
+Their usage doesn't contribute to Argo per-token costs or limits. AskSage usage comes out of a *pre-paid* pool.
 
 ### Does Argopinion enable features, display logging or statistics, or fix rate-limits?
 
@@ -204,7 +205,7 @@ A single **Model Catalog** table, aggregated from all connected backends:
 - **Compare:** tick up to 3 models → side-by-side dialog (context, capabilities, score, price, Anthropic compatibility).
 - **Details → ★ Recommend / Dismiss:** curates a model with one click. This writes `recommended` to the bundled `model_meta.json` and takes effect immediately; no code change is needed.
 
-> **Prices:** there is currently no pricing data source, so price columns show "—" and the price sorts have nothing to order by. Scores come from BenchLM (bundled; see `ATTRIBUTION.md`) and are missing for many ALCF models.
+> **Prices:** In the Models dashboard and CLI, ALCF-hosted models are the on-prem exception: input and output are free, and price sorting treats them as zero regardless of BenchLM prices. For non-ALCF models, verified BenchLM reference prices are USD per million input/output tokens for the model (sometimes a base-model alias), not necessarily what a provider charges. A BenchLM zero may mean self-hosting before infrastructure costs, not free provider service. Missing prices show "—". Scores also come from BenchLM and are missing for many ALCF models; see `ATTRIBUTION.md`.
 
 **Planned:** `Newest` sort, context-length filter, "Add Best" / "Add Selected → Harnesses", and per-column `(?)` tooltips.
 
@@ -297,7 +298,7 @@ A short wizard + optional chat:
 
 Extras:
 - **Ask AI:** Chat box grounded in the live catalog + bundled benchmark scores — e.g. "What's best for 100k-token RAG?"
-- **Cost Calculator:** Slider for tokens/month → estimated $ across backends (needs a pricing source first).
+- **Cost Calculator:** Slider for tokens/month → estimated $ across backends (needs provider-specific pricing first).
 
 CLI mirror — **not implemented yet (stub)**:
 ```bash
@@ -323,8 +324,8 @@ argopinion recommend chat "best ALCF model for code review?"
 - **State:** settings in `~/.config/argopinion/`, catalog cache in `~/.cache/argopinion/catalog.json`, logs in `~/.local/state/argopinion/`, harness registry in `~/.argopinion/harnesses.toml`. If `ARGOPINION_HOME` is set, all of these live under it instead.
 - **Secrets:** Argo/AskSage in the OS keychain (`keyring`). ALCF tokens are owned by `alcf-tokens` and are never copied anywhere.
 - **Catalog refresh:** cached for 15 minutes. If a backend is unreachable, its last known models are kept and marked stale. Harness writes always go through preview + backup.
-- **Curation:** `src/argopinion/data/model_meta.json` holds `recommended`, `priority`, display names, and scores. Editing it (or using ★ Recommend / Dismiss) takes effect on the next catalog read.
-- **BenchLM scores:** bundled in `model_meta.json` under CC BY-NC 4.0; see `ATTRIBUTION.md`. Refresh with `pixi run -e dev benchlm-scores` (dry run by default; pass `--write` to apply).
+- **Curation:** `src/argopinion/data/model_meta.json` holds `recommended`, `priority`, display names, scores, and reference prices. Editing it (or using ★ Recommend / Dismiss) takes effect on the next catalog read.
+- **BenchLM scores and reference prices:** bundled in `model_meta.json` under CC BY-NC 4.0; see `ATTRIBUTION.md`. Run `pixi run -e dev benchlm-scores` for a dry run; pass `--write` to apply both scores and prices. For offline input, provide both `--snapshot <models.json>` and `--pricing-snapshot <pricing.json>`.
 
 ## User Stories → Features Map
 
@@ -333,7 +334,7 @@ argopinion recommend chat "best ALCF model for code review?"
 | Swap Claude Code backends manually | **Harnesses → Default Model Switcher → Apply** / `harnesses swap` |
 | Keep all harness configs current | **Harnesses → Check for Updates → Sync All → Test after sync + Undo** | ✓ |
 | Use AskSage/ALCF alongside Argo | **Connect → Connect All**, unified catalog with backend + free badges | ✓ |
-| Know strongest models + ALCF "good" models | **Models → Sort/Compare + ★/🆕 badges + curated priority** | ✓ (no pricing data; "Newest" planned) |
+| Know strongest models + ALCF "good" models | **Models → Sort/Compare + ★/🆕 badges + curated priority** | ✓ (reference prices when available; "Newest" planned) |
 | Don't want to compare manually | **Add Best** + **Recommend wizard/chat/cost calculator** | Planned |
 
 ----->

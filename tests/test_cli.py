@@ -26,9 +26,10 @@ def catalog():
     models = [
         ModelInfo(id="gpt-4o", display_name="GPT-4o", provider="argo", context_length=128000,
                   supports_tools=True, recommended=True, price_input_per_mtok=2.5, price_output_per_mtok=10.0, score=60,
-                  created=datetime(2024, 5, 13)),
+                  created=datetime(2024, 5, 13), benchlm_input_verified=True, benchlm_output_verified=True),
         ModelInfo(id="claudeopus4", display_name="Opus", provider="argo", supports_tools=True, recommended=True,
-                  price_input_per_mtok=15.0, price_output_per_mtok=75.0, score=70, metadata={"anthropic_ok": True}),
+                  price_input_per_mtok=15.0, price_output_per_mtok=75.0, score=70, metadata={"anthropic_ok": True},
+                  benchlm_input_verified=True, benchlm_output_verified=True),
         ModelInfo(id="gpt-oss-120b", display_name="GPT OSS", provider="alcf", cluster="sophia",
                   supports_tools=True, recommended=True, context_length=131072, is_free=True, created=datetime(2025, 8, 5),
                   metadata={"anthropic_ok": True}),
@@ -53,7 +54,7 @@ def cached(monkeypatch, catalog):
 
 
 def _model_order(output: str) -> list[str]:
-    lines = output.strip().splitlines()[2:]
+    lines = output.strip().splitlines()[3:]
     return [ln.split()[0] for ln in lines]
 
 
@@ -79,17 +80,17 @@ def test_models_list_sorts(runner, cached):
 
     res = runner.invoke(cli, ["models", "list", "--sort", "cheapest", "--all", "--include-non-tools"])
     order = _model_order(res.output)
-    assert order.index("gpt-4o") > order.index("llama-8b")
-    assert order[-1] == "claudeopus4"
+    assert order == ["gpt-oss-120b", "llama-8b", "gpt-4o", "claudeopus4"]
 
     res = runner.invoke(cli, ["models", "list", "--sort", "most-expensive"])
-    assert _model_order(res.output)[0] == "claudeopus4"
+    assert _model_order(res.output) == ["claudeopus4", "gpt-4o", "gpt-oss-120b"]
 
 
 def test_models_list_free_only_and_backend(runner, cached):
     res = runner.invoke(cli, ["models", "list", "--free-only", "--all", "--include-non-tools"])
     assert sorted(_model_order(res.output)) == ["gpt-oss-120b", "llama-8b"]
-    assert "free" in res.output
+    assert "Free tier" in res.output
+    assert "$0.00/$0.00" in res.output
     res = runner.invoke(cli, ["models", "list", "--backend", "argo"])
     assert sorted(_model_order(res.output)) == ["claudeopus4", "gpt-4o"]
 
@@ -122,6 +123,81 @@ def test_models_compare(runner, cached):
     assert res.exit_code == 0
     assert "gpt-4o" in res.output and "gpt-oss-120b" in res.output
     assert "missing" in res.output  # warning (stderr is mixed in by CliRunner)
+
+
+def test_reference_prices_in_list_and_compare(runner, cached):
+    free = cached.providers["alcf"].models[0]
+    paid = cached.providers["argo"].models[0]
+    paid.price_input_per_mtok = 0.00001
+    paid.price_output_per_mtok = None
+
+    for args in (["models", "list"], ["models", "compare", paid.id, free.id]):
+        res = runner.invoke(cli, args)
+        assert res.exit_code == 0, res.output
+        assert "may differ from provider charges" in res.output
+        assert "Free tier" in res.output
+        assert "$0.00001" in res.output
+        assert "-" in res.output
+    assert cli_mod._fmt_price(free) == "$0.00/$0.00"
+    assert cli_mod._fmt_price(paid) == "$0.00001/-"
+
+
+def test_reference_price_sort_alcf_free(runner, cached):
+    cached.providers["argo"].models[0].price_input_per_mtok = 0.0
+    cached.providers["argo"].models[1].price_input_per_mtok = 0.00001
+    for sort, expected in (
+        ("cheapest", ["gpt-4o", "gpt-oss-120b", "claudeopus4"]),
+        ("most-expensive", ["claudeopus4", "gpt-4o", "gpt-oss-120b"]),
+    ):
+        res = runner.invoke(cli, ["models", "list", "--sort", sort])
+        assert res.exit_code == 0, res.output
+        assert _model_order(res.output) == expected
+
+
+def test_unverified_prices_hidden_and_sort_last(runner, cached):
+    model = cached.providers["argo"].models[0]
+    model.price_input_per_mtok = 0.000001
+    model.price_output_per_mtok = 9999
+    model.benchlm_input_verified = model.benchlm_output_verified = False
+    for sort in ("cheapest", "most-expensive"):
+        res = runner.invoke(cli, ["models", "list", "--sort", sort])
+        assert res.exit_code == 0, res.output
+        assert _model_order(res.output)[-1] == model.id
+        assert "$0.000001" not in res.output and "$9999" not in res.output
+    res = runner.invoke(cli, ["models", "compare", model.id])
+    assert res.exit_code == 0, res.output
+    assert "$0.000001" not in res.output and "$9999" not in res.output
+
+
+@pytest.mark.parametrize("provider,cluster,backend", [
+    ("alcf", None, None),
+    *[("alcf", cluster, None) for cluster in ("sophia", "metis", "minerva", "tara")],
+    *[(f"alcf-{cluster}", None, None) for cluster in ("sophia", "metis", "minerva", "tara")],
+    *[(f"alcf-inference-{cluster}", None, None) for cluster in ("sophia", "metis", "minerva", "tara")],
+    ("argo", None, "alcf"),
+])
+@pytest.mark.parametrize("known_price", [False, True])
+def test_alcf_free_in_list_and_compare(runner, cached, provider, cluster, backend, known_price):
+    model = cached.providers["alcf"].models[0]
+    model.provider, model.cluster, model.is_free = provider, cluster, False
+    model.backend = backend
+    model.price_input_per_mtok = 12.0 if known_price else None
+    model.price_output_per_mtok = 34.0 if known_price else None
+    model.benchlm_input_verified = model.benchlm_output_verified = known_price
+
+    res = runner.invoke(cli, ["models", "list", "--free-only", "--backend", "alcf"])
+    assert res.exit_code == 0, res.output
+    assert model.id in res.output and "$0.00/$0.00" in res.output
+    assert cli_mod._row(model)[5] == "yes"
+    res = runner.invoke(cli, ["models", "compare", model.id])
+    assert res.exit_code == 0, res.output
+    for line in res.output.splitlines():
+        if line.startswith(("input / 1M", "output / 1M")):
+            assert "$0.00" in line
+        if line.startswith("Free tier"):
+            assert "yes" in line
+    assert "$12.00" not in res.output and "$34.00" not in res.output
+    assert model.is_free is False and model.price_input_per_mtok == (12.0 if known_price else None)
 
 
 def test_secret_get(runner):

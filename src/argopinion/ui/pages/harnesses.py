@@ -297,7 +297,7 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
     with ui.card().classes("w-full"):
         ui.label("Default Model Switcher").classes("text-lg font-semibold")
         ui.label(
-            "Point one harness at a backend + model. Changes are first previewed. Selected model also used to test connections."
+            "Reconfigure one harness with another backend + model. Changes are first previewed. Selected model also used to test connections."
         ).classes("text-sm text-grey-7")
 
         with ui.row().classes("w-full flex-wrap items-end gap-4"):
@@ -322,7 +322,7 @@ def _switcher_section(catalog: Catalog, refresh_holder: dict) -> None:
             )
         ui.label(
             "Showing recommended + new arrivals (Claude Code: also Anthropic-API compatible). "
-            "★ recommended · 🆕 new arrival · ⚠ = no Anthropic API · toggle below to show deprecated"
+            "★ recommended · 🆕 new arrival · ⚠ = no Anthropic API"
         ).classes("text-xs text-grey-6")
 
         def current_cluster() -> str | None:

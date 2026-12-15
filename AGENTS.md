@@ -25,7 +25,7 @@ Harnesses: `claude-code`, `opencode`, `maki`, `pi`. Stubs (not implemented): `re
 2. Tests never touch the network or the real home dir. Use the `isolated_home` fixture (`tests/conftest.py`).
 3. Never write a real secret anywhere (code, tests, fixtures, logs, probe output).
 4. Never touch a provider block that argopinion doesn't own (see §5 "Managed set").
-5. Never invent model data (`score`, `price_in/out`, `context_length`). If you don't know it, use `null`.
+5. Never invent model data (`score`, `price_in/out`, `context_length`). If you don't know it, use `null`. For non-ALCF models, dashboard and CLI pricing uses only BenchLM reference rates verified against current bundled provenance, independently of free-tier status; these are not necessarily provider charges. ALCF-hosted models are the on-prem exception: show free input and output pricing and use zero for price sorting.
 6. Never hide an upstream failure. ALCF 503/404/timeouts should show up as failures, not get retried until they look green.
 7. Don't commit or push unless the user asks.
 8. Don't edit a user's real `~/.config/...` files without asking. Never clear ALCF tokens.
@@ -50,7 +50,7 @@ So before you keep or add a behavior:
 | Change ALCF cluster list | `config.py:DEFAULT_ALCF_CLUSTERS` | README tables, `backends` in `model_meta.json` |
 | Recommend / un-recommend / reorder a model | `data/model_meta.json` (`recommended`, `priority`). **No code change.** | nothing (applied on next catalog read) |
 | Add a metadata field | `data/meta.py:_META_FIELDS` | `tests/test_model_meta.py` (`REQUIRED_FIELDS`/`NUMERIC_FIELDS`), `tests/test_meta.py` |
-| Refresh benchmark scores | `pixi run -e dev benchlm-scores` (dry-run), add `--write` to apply | see `ATTRIBUTION.md` (CC BY-NC 4.0) |
+| Refresh benchmark scores and reference prices | `pixi run -e dev benchlm-scores` (dry-run); `--write` applies both. Use `--snapshot` and `--pricing-snapshot` for offline input | see `ATTRIBUTION.md` (CC BY-NC 4.0) |
 | Change what a harness writes | `harnesses/<name>.py` → `render()` | `tests/test_harness_<name>.py` |
 | Add a new harness | new `harnesses/<name>.py`, add class to `HARNESS_ADAPTERS` in `harnesses/__init__.py` | new test file modeled on `test_harness_maki.py` |
 | Change which models are "syncable" | `harnesses/base.py:is_syncable_model` | **ask the user first**: it's the trust boundary |
@@ -104,6 +104,8 @@ Each harness adapter implements `render(sel, catalog) -> dict` (the new config) 
   - non-numeric junk like `"N/A"` → ignored
 - **`priority`** (optional int, lower = first) decides the picker's preselected default. Without it, sorting is alphabetical, which can preselect a broken model. Current verified ALCF order starts with `muse-spark-bf16`. Check `model_meta.json` for the rest.
 - **`score`** is often `null`. Never assume it exists when sorting or ranking.
+- **Price provenance:** the source-registry format uses root-level `price_sources` to register price sources and per-entry `price_source` markers to identify them. BenchLM reference prices use the `benchlm` marker; do not duplicate the source URL in each model entry.
+- **Pricing** in the Models dashboard and CLI treats ALCF-hosted models as free for both input and output: this on-prem exception also uses zero for price sorting, regardless of BenchLM reference prices. For non-ALCF models, verified BenchLM prices are reference USD per million input/output tokens for the model (sometimes a base-model alias), not necessarily provider charges. The dashboard renders zero prices as `free`; a BenchLM zero can mean self-hosting before infrastructure costs, not free provider service. The Argo `gpto3`, `gpto3mini`, and `gpto4mini` aliases use the `o3`, `o3-mini`, and `o4-mini` base slugs for both scores and prices.
 
 ## 7. Probes ("Test after sync")
 

@@ -7,9 +7,11 @@ helpers into ``ui.table`` / dialogs. Badge conventions:
 - ★  recommended (``model.recommended``)
 - 🛠 tools (``model.supports_tools``)
 - 👁 vision (``model.supports_vision``)
-- 💰 free tier (``model.is_free``)
+- 💰 free tier (ALCF on-prem or ``model.is_free``)
 
-Missing values are always rendered as ``—``; no data is ever invented.
+ALCF on-prem models display and sort as free. Other models show only verified
+BenchLM reference prices, not provider charges; missing or unverified values sort last.
+Zero prices display as ``free`` without implying free provider service.
 """
 
 from __future__ import annotations
@@ -24,6 +26,9 @@ from ..format import (
     backend_of,
     catalog_model_label,
     human_context,
+    model_input_price,
+    model_is_free,
+    model_output_price,
     money,
     provider_label,
 )
@@ -59,10 +64,8 @@ def backend_of_model(model: ModelInfo) -> str:
 # ----------------------------------------------------------------- sorting
 
 def input_price(model: ModelInfo) -> float | None:
-    """Effective input price; free models with no listed price count as $0."""
-    if model.price_input_per_mtok is not None:
-        return model.price_input_per_mtok
-    return 0.0 if model.is_free else None
+    """ALCF on-prem price or verified BenchLM input reference price."""
+    return model_input_price(model)
 
 
 def sort_models(models: list[ModelInfo], sort: str) -> list[ModelInfo]:
@@ -129,7 +132,7 @@ def filter_models(
     if not include_non_tools:
         items = [m for m in items if m.supports_tools]
     if free_only:
-        items = [m for m in items if m.is_free]
+        items = [m for m in items if model_is_free(m)]
     if backend and backend != "all":
         items = [m for m in items if backend_of(m) == backend]
     if query.strip():
@@ -148,7 +151,7 @@ def capability_badges(model: ModelInfo) -> list[tuple[str, str]]:
         badges.append(("🛠", "Tools: supports tool/function calling"))
     if model.supports_vision:
         badges.append(("👁", "Vision: supports image input"))
-    if model.is_free:
+    if model_is_free(model):
         badges.append(("💰", "Free tier"))
     return badges
 
@@ -175,10 +178,8 @@ def score_text(model: ModelInfo) -> str:
     return "—" if model.score is None else f"{model.score:g}"
 
 
-def price_text(value: float | None, *, is_free: bool = False) -> str:
-    if value is None:
-        return "free" if is_free else "—"
-    return money(value)
+def price_text(value: float | None) -> str:
+    return "free" if value == 0 else money(value)
 
 
 def yes_no(value: bool | None) -> str:
@@ -200,8 +201,8 @@ def table_row(model: ModelInfo) -> dict[str, str]:
         "context": human_context(model.context_length),
         "caps": capability_text(model),
         "caps_title": capability_tooltip(model),
-        "price_in": price_text(model.price_input_per_mtok, is_free=model.is_free),
-        "price_out": price_text(model.price_output_per_mtok, is_free=model.is_free),
+        "price_in": price_text(model_input_price(model)),
+        "price_out": price_text(model_output_price(model)),
         "score": score_text(model),
         "rec": "★" if model.recommended else ("🆕" if model.recommended is None else ""),
         "rec_title": "Recommended pick" if model.recommended else ("New arrival — not yet curated" if model.recommended is None else "Not recommended"),
@@ -222,9 +223,9 @@ def compare_rows(models: list[ModelInfo]) -> list[tuple[str, list[str]]]:
         ("Cluster", col(lambda m: m.cluster or "—")),
         ("Variant", col(lambda m: m.variant or "—")),
         ("Context", col(lambda m: human_context(m.context_length))),
-        ("Price in / 1M tok", col(lambda m: price_text(m.price_input_per_mtok, is_free=m.is_free))),
-        ("Price out / 1M tok", col(lambda m: price_text(m.price_output_per_mtok, is_free=m.is_free))),
-        ("Free tier", col(lambda m: yes_no(m.is_free))),
+        ("input / 1M tok", col(lambda m: price_text(model_input_price(m)))),
+        ("output / 1M tok", col(lambda m: price_text(model_output_price(m)))),
+        ("Free tier", col(lambda m: yes_no(model_is_free(m)))),
         ("BenchLM score", col(score_text)),
         ("Tools", col(lambda m: yes_no(m.supports_tools))),
         ("Vision", col(lambda m: yes_no(m.supports_vision))),
@@ -253,9 +254,9 @@ def detail_fields(model: ModelInfo) -> list[tuple[str, str]]:
         ("Tools", yes_no(model.supports_tools)),
         ("Vision", yes_no(model.supports_vision)),
         ("Streaming", yes_no(model.supports_streaming)),
-        ("Price in / 1M tok", price_text(model.price_input_per_mtok, is_free=model.is_free)),
-        ("Price out / 1M tok", price_text(model.price_output_per_mtok, is_free=model.is_free)),
-        ("Free tier", yes_no(model.is_free)),
+        ("input / 1M tok", price_text(model_input_price(model))),
+        ("output / 1M tok", price_text(model_output_price(model))),
+        ("Free tier", yes_no(model_is_free(model))),
         ("BenchLM score", score_text(model)),
         ("Recommended", "★ yes" if model.recommended else ("🆕 new — not yet curated" if model.recommended is None else "no")),
     ]

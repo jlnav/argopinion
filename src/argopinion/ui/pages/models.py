@@ -2,7 +2,8 @@
 
 Loads the cached catalog once per page load (never the network); the page-local
 Refresh button (or the one in the header) re-fetches via ``discovery.refresh_all``
-in a worker thread and rebuilds the table in place.
+in a worker thread and rebuilds the table in place. ALCF on-prem models are free;
+other prices are verified BenchLM references, not provider charges.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from ..components.model_card import (
     PAGE_SIZE,
     SORT_OPTIONS,
 )
-from ..format import catalog_model_label
+from ..format import PRICE_CAVEAT, catalog_model_label
 from ..layout import frame
 
 TABLE_COLUMNS = [
@@ -171,7 +172,7 @@ def _render_browser(
             "Include non-tool models (only meaningful with 'Show all models')",
             value=state["include_non_tools"],
         )
-        free_only = ui.checkbox("Free models only", value=state["free_only"])
+        free_only = ui.checkbox("Free tier only", value=state["free_only"])
 
     columns = [dict(col) for col in TABLE_COLUMNS]
     table = ui.table(
@@ -208,9 +209,9 @@ def _render_browser(
             compare_btn = ui.button(f"Compare (0/{MAX_COMPARE})", icon="compare_arrows").props("unelevated")
 
     ui.label(
-        "★ recommended · 🆕 new arrival (not yet curated) · 🛠 tools · 👁 vision · 💰 free · "
+        "★ recommended · 🆕 new arrival (not yet curated) · 🛠 tools · 👁 vision · 💰 Free tier · "
         "BenchLM score = BenchLM.ai index (CC BY-NC 4.0, benchlm.ai) · "
-        "prices in USD per 1M tokens · click a row for details & curation"
+        "click a row for details & curation. " + PRICE_CAVEAT
     ).classes("text-xs text-grey-6")
 
     def apply_filters() -> None:
@@ -329,6 +330,7 @@ def _fill_compare(compare_body: ui.column, models: list[Any]) -> None:
         for i, model in enumerate(models)
     ]
     with compare_body:
+        ui.label(PRICE_CAVEAT).classes("text-xs text-grey-6")
         ui.table(columns=columns, rows=rows, row_key="attribute", pagination=None).classes("w-full")
 
 
@@ -389,6 +391,7 @@ def _open_detail(
                 ui.button("★ Recommend", icon="star", on_click=lambda: _do_toggle(True)).props("unelevated color=amber")
                 ui.label("Restores to recommended — shows in default views + harness sync.").classes("text-xs text-grey-6 self-center")
 
+        ui.label(PRICE_CAVEAT).classes("text-xs text-grey-6")
         with ui.grid(columns=3).classes("w-full gap-x-6 gap-y-3"):
             for label, value in model_card.detail_fields(model):
                 with ui.column().classes("gap-0"):

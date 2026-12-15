@@ -8,10 +8,9 @@ Design notes:
   normalized ModelInfo. Cache fallback lives in services/discovery.
 - validate_key() does a cheap authenticated request to confirm credentials.
 - All network I/O via requests — keep timeouts short (5s).
-- Fields `price_*_per_mtok`, `score`, `is_free` are what the Models tab
-  sorts/badges on (README: Newest/Strongest/Cheapest + `💰 Free` /
-  `👑 Strongest`). Providers that can't supply them leave them None; the
-  bundled catalog metadata backfills `score` from BenchLM (see model_meta.json).
+- The Models tab displays ALCF on-prem models as free and uses provenance-verified
+  BenchLM reference prices for other models. Bundled metadata also supplies
+  BenchLM scores (see model_meta.json).
 """
 
 from __future__ import annotations
@@ -42,6 +41,18 @@ class ModelInfo:
     recommended: bool | None = None                # opinionated curation; None = unknown (treated as not recommended)
     priority: int | None = None                   # curated rank for harness picker (lower = earlier)
     metadata: dict = field(default_factory=dict)   # raw capabilities + framework, base_url, api_protocols, reasoning, etc.
+    benchlm_input_verified: bool = False
+    benchlm_output_verified: bool = False
+
+    @property
+    def benchlm_input_price(self) -> float | None:
+        """Reference input price only when verified against current bundled metadata."""
+        return self.price_input_per_mtok if self.benchlm_input_verified else None
+
+    @property
+    def benchlm_output_price(self) -> float | None:
+        """Reference output price only when verified against current bundled metadata."""
+        return self.price_output_per_mtok if self.benchlm_output_verified else None
 
     def to_dict(self) -> dict:
         """Serialize model metadata, encoding datetimes as ISO strings."""
@@ -51,9 +62,11 @@ class ModelInfo:
 
     @classmethod
     def from_dict(cls, data: dict) -> ModelInfo:
-        """Deserialize model metadata, ignoring unknown keys and missing fields."""
+        """Deserialize fields; cached price verification must be recomputed by merge_meta."""
         fields = cls.__dataclass_fields__
         values = {key: value for key, value in data.items() if key in fields}
+        values.pop("benchlm_input_verified", None)
+        values.pop("benchlm_output_verified", None)
         created = values.get("created")
         if isinstance(created, str):
             values["created"] = datetime.fromisoformat(created)

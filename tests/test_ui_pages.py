@@ -127,7 +127,7 @@ async def test_connect_refresh_guidance(isolated_home, monkeypatch, provider, ou
 async def test_every_page_renders_with_empty_cache(isolated_home):
     async with user_simulation() as user:
         _register_pages()
-        for path, text in [("/", "Overview"), ("/connect", "Currently enabled providers"),
+        for path, text in [("/", "Overview"),
                            ("/models", "No models saved yet"), ("/harnesses", "Default Model Switcher"),
                            ("/recommend", "not implemented")]:
             await user.open(path)
@@ -725,6 +725,42 @@ async def test_models_default_view_hides_non_recommended_and_non_tools(cached):
         ids = {row["model"] for row in table.rows}
         assert ids == {"claudesonnet55", "gpt6luna", "sophia/m/rec"}
         assert next(r for r in table.rows if r["model"] == "sophia/m/rec")["context"] == "1M"
+
+
+async def test_models_free_filter_includes_stale_alcf(cached):
+    from nicegui import ui
+
+    async with user_simulation() as user:
+        _register_pages()
+        await user.open("/models")
+        user.find(kind=ui.checkbox, content="Free tier only").click()
+        await user.should_see("Showing 1 of 5 models")
+        (table,) = user.find(ui.table).elements
+        (row,) = table.rows
+        assert row["model"] == "sophia/m/rec"
+        assert row["price_in"] == row["price_out"] == "free"
+        assert "💰" in row["caps"]
+
+
+async def test_models_compare_and_detail_reference_caveat(cached):
+    from nicegui import ui
+
+    async with user_simulation() as user:
+        _register_pages()
+        await user.open("/models")
+        from argopinion.ui.pages import models
+
+        with next(iter(user.find(ui.table).elements)):
+            compare_dialog, compare_body = models._build_compare_dialog()
+            detail_dialog, detail_body = models._build_detail_dialog()
+        model = ModelInfo("free", "Free", "alcf", is_free=True)
+        models._fill_compare(compare_body, [model])
+        models._open_detail(model, detail_body, detail_dialog)
+        labels = [label.text for label in user.find(kind=ui.label).elements]
+        assert "INPUT / 1M TOK" in labels
+        assert "FREE TIER" in labels
+        compare_dialog.close()
+        detail_dialog.close()
 
 
 # ------------------------------------------------------- harnesses switcher

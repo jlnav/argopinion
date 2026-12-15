@@ -31,6 +31,7 @@ no logic lives here beyond formatting. The not-implemented-yet commands raise a
 stub NotImplementedError, which the root group turns into a friendly
 "not implemented yet" message (exit code 2). Any other NotImplementedError
 prints "error: <msg>" and exits 1 instead of crashing with a traceback.
+ALCF on-prem models are free; other prices are verified BenchLM references, not provider charges.
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ from . import harnesses as hreg
 from .config import DEFAULT_HOST, DEFAULT_PORT
 from .harnesses.base import Selection
 from .services import discovery, propagate
+from .ui.format import PRICE_CAVEAT, backend_of, model_input_price, model_is_free, model_output_price, money
 from .utils import secrets
 
 SORT_CHOICES = ["strongest", "cheapest", "most-expensive"]
@@ -372,15 +374,14 @@ def _catalog(refresh: bool = False):
 
 def _backend_label(m: Any) -> str:
     prov = m.provider or ""
-    base = prov.split("-", 1)[0] if prov else ""
-    if base == "alcf":
+    if backend_of(m) == "alcf":
         cluster = m.cluster or (prov.split("-", 1)[1] if "-" in prov else None)
         return f"alcf/{cluster}" if cluster else "alcf"
     return prov
 
 
 def _backend_of(m: Any) -> str:
-    return (m.provider or "").split("-", 1)[0]
+    return backend_of(m)
 
 
 def _fmt_ctx(n: int | None) -> str:
@@ -393,15 +394,12 @@ def _fmt_ctx(n: int | None) -> str:
     return str(n)
 
 
+def _price(value: float | None) -> str:
+    return "-" if value is None else money(value)
+
+
 def _fmt_price(m: Any) -> str:
-    pi, po = m.price_input_per_mtok, m.price_output_per_mtok
-    if pi is None and po is None:
-        return "free" if m.is_free else "-"
-
-    def f(v: float | None) -> str:
-        return "?" if v is None else f"${v:g}"
-
-    return f"{f(pi)}/{f(po)}"
+    return f"{_price(model_input_price(m))}/{_price(model_output_price(m))}"
 
 
 def _flags(m: Any) -> str:
@@ -415,24 +413,20 @@ def _row(m: Any) -> list[str]:
         _fmt_ctx(m.context_length),
         _flags(m),
         _fmt_price(m),
+        "yes" if model_is_free(m) else "no",
         "-" if m.score is None else f"{m.score:g}",
         "✓" if m.metadata.get("anthropic_ok") else "",
     ]
 
 
-_HEADERS = ["Model", "Backend", "Ctx", "T/V", "$in/$out", "BenchLM", "Anth"]
+_HEADERS = ["Model", "Backend", "Ctx", "T/V", "$in/$out /1M", "Free tier", "BenchLM", "Anth"]
 
 
 def _sort_models(items: list[Any], sort: str) -> list[Any]:
-    def price(m: Any) -> float | None:
-        if m.price_input_per_mtok is not None:
-            return m.price_input_per_mtok
-        return 0.0 if m.is_free else None
-
     key_fn, desc = {
         "strongest": (lambda m: m.score, True),
-        "cheapest": (price, False),
-        "most-expensive": (price, True),
+        "cheapest": (model_input_price, False),
+        "most-expensive": (model_input_price, True),
     }[sort]
     present = [m for m in items if key_fn(m) is not None]
     missing = [m for m in items if key_fn(m) is None]
@@ -466,7 +460,7 @@ def models_list(sort: str, free_only: bool, backend: str | None, show_all: bool,
     if not include_non_tools:
         items = [m for m in items if m.supports_tools]
     if free_only:
-        items = [m for m in items if m.is_free]
+        items = [m for m in items if model_is_free(m)]
     if backend:
         items = [m for m in items if _backend_of(m) == backend]
     if not items:
@@ -475,13 +469,14 @@ def models_list(sort: str, free_only: bool, backend: str | None, show_all: bool,
         else:
             click.echo("No models found. Run `argopinion connect all` or `argopinion models list --refresh`.")
         return
+    click.echo(PRICE_CAVEAT)
     click.echo(_table(_HEADERS, [_row(m) for m in _sort_models(items, sort)]))
 
 
 @models.command("compare")
 @click.argument("model_ids", nargs=-1, required=True)
 def models_compare(model_ids: tuple[str, ...]):
-    """Side-by-side: price / 1M tok, context, strength scores, ALCF cluster notes."""
+    """Compare prices, free tier, context and scores."""
     catalog = _catalog()
     found: list[Any] = []
     for mid in model_ids:
@@ -497,14 +492,15 @@ def models_compare(model_ids: tuple[str, ...]):
         ("Context", lambda m: _fmt_ctx(m.context_length)),
         ("Tools", lambda m: "yes" if m.supports_tools else "no"),
         ("Vision", lambda m: "yes" if m.supports_vision else "no"),
-        ("$in / 1M", lambda m: "-" if m.price_input_per_mtok is None else f"${m.price_input_per_mtok:g}"),
-        ("$out / 1M", lambda m: "-" if m.price_output_per_mtok is None else f"${m.price_output_per_mtok:g}"),
-        ("Free", lambda m: "yes" if m.is_free else "no"),
+        ("input / 1M", lambda m: _price(model_input_price(m))),
+        ("output / 1M", lambda m: _price(model_output_price(m))),
+        ("Free tier", lambda m: "yes" if model_is_free(m) else "no"),
         ("BenchLM", lambda m: "-" if m.score is None else f"{m.score:g}"),
         ("Anthropic", lambda m: "yes" if m.metadata.get("anthropic_ok") else "no"),
     ]
     headers = ["", *[m.id for m in found]]
     rows = [[label, *[fn(m) for m in found]] for label, fn in fields]
+    click.echo(PRICE_CAVEAT)
     click.echo(_table(headers, rows))
 
 

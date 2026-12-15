@@ -130,22 +130,6 @@ def _alcf_card(settings: config.Settings) -> ui.select:
     return cluster
 
 
-def _enabled_providers_card(settings: config.Settings, settings_error: str | None) -> None:
-    with ui.card().classes("p-4 gap-2 w-full"):
-        ui.label("Currently enabled providers").classes("text-lg font-semibold")
-        if settings_error:
-            ui.label(settings_error).classes("text-xs text-amber-8")
-        enabled = settings.enabled_providers or []
-        if enabled:
-            with ui.row().classes("gap-2"):
-                for name in enabled:
-                    ui.label(name).classes(
-                        "px-2 py-1 rounded text-xs font-medium bg-blue-1 text-blue-10"
-                    )
-        else:
-            ui.label("None — nothing enabled in config yet.").classes("text-sm text-grey-7")
-
-
 @ui.page("/connect")
 def connect_page() -> None:
     settings, settings_error = _load_settings()
@@ -155,4 +139,3 @@ def connect_page() -> None:
         _argo_card(settings)
         _asksage_card()
         _alcf_card(settings)
-        _enabled_providers_card(settings, settings_error)

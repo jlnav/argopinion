@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refresh ``score`` values in src/argopinion/data/model_meta.json from BenchLM.
+"""Refresh BenchLM scores and reference prices in model_meta.json.
 
 Usage:
     python tools/update_benchlm_scores.py            # dry-run; prints a diff report
@@ -7,22 +7,32 @@ Usage:
     pixi run -e dev benchlm-scores                   # same thing via pixi
 
 What it does:
-1. Downloads https://benchlm.ai/data/models.json (or uses --snapshot <path>).
+1. Downloads BenchLM models and pricing datasets (or uses --snapshot and
+   --pricing-snapshot for offline input). Both must load before any write.
 2. For every entry in model_meta.json, resolves a BenchLM slug:
-   - explicit override in ALIAS below wins (curated, incl. gov/ic/dow variants,
-     open-weight stand-ins for served-by-alcf variants);
+   - explicit override in ALIAS below wins (curated, incl. Argo o3/o4 aliases,
+     gov/ic/dow variants, open-weight stand-ins for served-by-alcf variants);
    - otherwise falls back to the same normalization the merge uses
      (lowercase, strip non-alnum, drop a leading path segment).
    Entries that match nothing keep their existing score and are listed under
    "unmatched". Entries whose displayScore is null in the dump, or whose slug is
    in NEVER_MATCH, have their stored score *cleared* instead of left stale.
-3. Writes a compact, deterministic json file (indent=2, trailing newline) with
-   the new scores; everything else about each entry is left untouched.
+3. Matches prices independently by the same aliases and normalization. Present
+   rows replace each price with a valid non-negative number or null and record
+   its source; missing rows retain existing values. Excluded slugs clear prices
+   as well as scores. Other or invalid explicit sources are left alone.
+4. Records BenchLM in the root price_sources registry and migrates exact legacy
+   URL markers, including unmatched entries. Explicit price_source takes precedence.
+   A conflicting registry entry aborts without writing.
+5. Writes a deterministic json file (indent=2, trailing newline) with scores
+   and reference prices; unrelated metadata is left untouched.
+
+Prices are BenchLM reference prices in USD per million tokens, not provider
+charges. Zero may describe self-hosting before infrastructure costs.
 
 Notes & honesty markers:
-- CC BY-NC 4.0: do not commit the raw BenchLM dump; this script only copies
-  the per-model `displayScore` (a single number) plus the source URL/date into
-  a tiny machine-readable block for traceability.
+- CC BY-NC 4.0: do not commit the raw BenchLM dumps; this script copies only
+  per-model scores and reference prices.
 - `nvidia/nemotron-3-super-120b` and other "served-but-not-in-BenchLM" cases
   report null rather than fabricate a score.
 - Refresh cadence: whenever providers ship new/renamed models — no more often
@@ -32,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import urllib.request
@@ -41,10 +52,11 @@ from urllib.error import HTTPError, URLError
 ROOT = Path(__file__).resolve().parents[1]
 META = ROOT / "src" / "argopinion" / "data" / "model_meta.json"
 MODELS_URL = "https://benchlm.ai/data/models.json"
+PRICING_URL = "https://benchlm.ai/data/pricing.json"
 
 # meta key (as written in model_meta.json) -> BenchLM slug. Curated.
 # Bare names match both the OpenAI-style id and the Argo alias.
-ALIAS: dict[str, str] = {
+ALIAS: dict[str, str | None] = {
     # Argo/AskSage display aliases -> BenchLM canonical slug
     "claudehaiku55": "claude-haiku-5-5",
     "claudeopus55": "claude-opus-5-5",
@@ -54,6 +66,9 @@ ALIAS: dict[str, str] = {
     "gpt6luna": "gpt-6-luna",
     "gpt61sol": "gpt-6-1-sol",
     "gpt61terra": "gpt-6-1-terra",
+    "gpto3": "o3",
+    "gpto3mini": "o3-mini",
+    "gpto4mini": "o4-mini",
     "gpt-oss-120b": "gpt-oss-120b",
     "gpt-oss-20b": "gpt-oss-20b",
     # GOV/IC/DOW variants inherit the base model's score
@@ -129,36 +144,69 @@ def norm(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s.lower().split("/")[-1])
 
 
+def load_items(url: str, snapshot: Path | None) -> dict[str, dict]:
+    if snapshot is not None:
+        data = json.loads(snapshot.read_text("utf-8"))
+    else:
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": "argopinion-benchlm-refresh/1.0 (+https://github.com/jlnav/argopinion)"},
+        )
+        print(f"fetching {url} …", file=sys.stderr)
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    rows = data.get("items") if isinstance(data, dict) else data
+    if not isinstance(rows, list):
+        raise TypeError("expected a list of items")
+    items: dict[str, dict] = {}
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("slug"), str) or not row["slug"].strip():
+            raise ValueError("each item must have a nonempty slug")
+        if row["slug"] in items:
+            raise ValueError(f"duplicate slug: {row['slug']!r}")
+        items[row["slug"]] = row
+    return items
+
+
+def price_value(value: object) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        return value if math.isfinite(value) and value >= 0 else None
+    except OverflowError:
+        return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true", help="rewrite model_meta.json in place")
     ap.add_argument("--snapshot", type=Path, help="use a saved BenchLM models.json instead of downloading")
+    ap.add_argument("--pricing-snapshot", type=Path, help="use a saved BenchLM pricing.json")
     args = ap.parse_args()
 
-    if args.snapshot:
-        data = json.loads(args.snapshot.read_text("utf-8"))
-    else:
-        # BenchLM returns 403 for urllib's default UA; send a browser-style one.
-        req = urllib.request.Request(
-            MODELS_URL,
-            headers={"User-Agent": "argopinion-benchlm-refresh/1.0 (+https://github.com/jlnav/argopinion)"},
-        )
-        print(f"fetching {MODELS_URL} …", file=sys.stderr)
-        try:
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
-            print(f"error: could not fetch BenchLM dump ({exc}). "
-                  "Re-run with --snapshot /path/to/models.json, or check connectivity.", file=sys.stderr)
-            return 2
-
-    items = {m["slug"]: m for m in data.get("items", [])}
+    try:
+        items = load_items(MODELS_URL, args.snapshot)
+        prices = load_items(PRICING_URL, args.pricing_snapshot)
+    except (HTTPError, URLError, TimeoutError, OSError, UnicodeError, TypeError, ValueError) as exc:
+        print(f"error: could not load BenchLM datasets ({exc}); no metadata written", file=sys.stderr)
+        return 2
     norm_index: dict[str, str] = {}
     for slug in items:
         norm_index.setdefault(norm(slug), slug)
 
+    price_index: dict[str, str] = {}
+    for slug in prices:
+        price_index.setdefault(norm(slug), slug)
+
     meta = json.loads(META.read_text("utf-8"))
     models = meta["models"]
+    sources = meta.get("price_sources", {})
+    if not isinstance(sources, dict) or ("benchlm" in sources and sources["benchlm"] != PRICING_URL):
+        print("error: conflicting or invalid price_sources registry; no metadata written", file=sys.stderr)
+        return 2
+    registry_changed = "benchlm" not in sources
+    sources["benchlm"] = PRICING_URL
+    meta["price_sources"] = sources
 
     report: list[str] = []
     unmatched: list[str] = []
@@ -170,7 +218,7 @@ def main() -> int:
             slug = ALIAS[key]
         else:
             slug = norm_index.get(norm(key))
-        if slug is not None and slug in NEVER_MATCH:
+        if norm(key) in {norm(s) for s in NEVER_MATCH} or (slug is not None and slug in NEVER_MATCH):
             # Explicitly excluded: never import a score for this entry.
             if entry.get("score") is not None:
                 report.append(f"CLEAR {key}: {entry['score']} -> None (excluded by NEVER_MATCH)")
@@ -208,14 +256,55 @@ def main() -> int:
         else:
             report.append(f"same   {key}: {old} ({slug})")
 
-    print(f"BenchLM models in dump: {len(items)}; meta entries: {len(models)}\n")
+    price_changes = int(registry_changed)
+    if registry_changed:
+        report.append(f"PRICE REGISTRY benchlm: {PRICING_URL}")
+    excluded = {norm(slug) for slug in NEVER_MATCH}
+    for key in sorted(models):
+        entry = models[key]
+        legacy = entry.get("price_reference_source")
+        if "price_source" in entry:
+            if entry["price_source"] != "benchlm":
+                report.append(f"PRICE KEEP {key}: explicit source is not BenchLM")
+                continue
+        elif "price_reference_source" in entry and legacy != PRICING_URL:
+            report.append(f"PRICE KEEP {key}: legacy source is not BenchLM")
+            continue
+        if legacy == PRICING_URL:
+            del entry["price_reference_source"]
+            entry["price_source"] = "benchlm"
+            report.append(f"PRICE SOURCE {key}: migrated BenchLM reference")
+            price_changes += 1
+        slug = ALIAS[key] if key in ALIAS else price_index.get(norm(key))
+        is_excluded = norm(key) in excluded or (slug is not None and norm(slug) in excluded)
+        if is_excluded:
+            row = {}
+        elif slug is None or slug not in prices:
+            report.append(f"PRICE KEEP {key}: no BenchLM pricing row")
+            continue
+        else:
+            row = prices[slug]
+        if not is_excluded and entry.get("price_source") != "benchlm":
+            entry["price_source"] = "benchlm"
+            report.append(f"PRICE SOURCE {key}: BenchLM reference")
+            price_changes += 1
+        for field, source in (("price_in", "inputPrice"), ("price_out", "outputPrice")):
+            new = price_value(row.get(source))
+            old = entry.get(field)
+            if old != new:
+                report.append(f"PRICE {key} {field}: {old} -> {new} (BenchLM reference, {slug})")
+                entry[field] = new
+                price_changes += 1
+
+    print(f"BenchLM models: {len(items)}; pricing rows: {len(prices)}; meta entries: {len(models)}")
+    print("Prices are BenchLM reference USD/1M tokens, not provider charges.\n")
     for line in report:
         print(line)
     if unmatched:
         print("\nunmatched (keeping null):")
         for k in sorted(unmatched):
             print(" ", k)
-    print(f"\n{changed} entries would change.")
+    print(f"\n{changed} scores and {price_changes} reference price fields or source labels would change.")
 
     if args.write:
         META.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
