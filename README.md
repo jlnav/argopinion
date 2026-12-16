@@ -7,7 +7,7 @@ Easy model updates, swaps, and recommendations (soon) for ANL AI.
 Connect and switch models and services without manually adjusting files or variables.
 Easily sync harnesses (e.g. Claude Code) and compare cost/performance.
 
-Manages settings for **[Claude Code](https://claude.com/product/claude-code), [OpenCode](https://opencode.ai/), [Pi](https://pi.dev/), and [Maki](https://maki.sh/)**.
+Manages settings for **[Claude Code](https://claude.com/product/claude-code), [OpenCode](https://opencode.ai/), [Pi](https://pi.dev/), and [Maki](https://maki.sh/)**. I'm very happy to add more.
 
 Combines information, recommendations, and updates for ANL AI models from multiple backends:
 **Argo, [AskSage](https://chat.asksage.anl.gov/), and [ALCF](https://docs.alcf.anl.gov/services/inference-endpoints/)** (clusters `sophia`, `metis`, `minerva`, `tara`).
