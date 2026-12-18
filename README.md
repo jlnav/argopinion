@@ -224,7 +224,7 @@ Supported harnesses and the files argopinion manages:
 | Harness | Config | Notes |
 |---|---|---|
 | Claude Code (`claude-code`) | `~/.claude/settings.json` | Only one active model, so sync does nothing for it. Use swap. Only models marked Anthropic-`/v1/messages`-compatible (`anthropic_ok`) are allowed unless `--force`; backends with no Anthropic endpoint are always refused. |
-| opencode | `~/.config/opencode/opencode.json` | JSONC is accepted (comments / trailing commas). |
+| opencode | `~/.config/opencode/opencode.json` or `opencode.jsonc` | Uses the existing file (defaults to `.json`); fails if both exist. JSONC comments and trailing commas are accepted. |
 | maki | `~/.config/maki/providers.toml` | |
 | pi | `~/.pi/agent/models.json` (+ `settings.json` for the default) | Honors `PI_CODING_AGENT_DIR`. |
 
@@ -253,6 +253,7 @@ What **sync** does:
 
 - Adds missing ★ recommended + tool-capable models. 🆕 new arrivals are never added automatically; recommend them first or pick one with swap.
 - **Creates** argopinion's provider blocks (and the config file, if it doesn't exist) when a backend has models to add, so a fresh install gets populated on the first sync.
+- New OpenCode configs use the V1 `provider` format, compatible with V1 and V2; existing V2 `providers` maps retain their format. Configs containing both maps are rejected. Existing blocks are not migrated: sync or swap refuses an affected managed V1 block with V2 `package` or `settings`, with guidance for manual correction. New model entries include known vision and tool capabilities.
 - When creating a new OpenCode config, sets an initial default among the models added: lowest priority first (missing priorities last), with provider and model IDs as tie-breakers. The preview shows the choice. Sync never changes the default in an existing config; use swap to choose another.
 - Never removes anything unless you pass `--prune` (models the backend no longer offers) or `--prune-nonrecommended` (opencode, maki, pi).
 - When nothing is written, it says **why**, per backend. Examples: "no models in the catalog — not connected, offline, or never refreshed", "none are recommended + tool-capable", "Argo username unknown". Running sync again when nothing changed leaves the files byte-identical.

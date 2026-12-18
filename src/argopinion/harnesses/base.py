@@ -8,7 +8,7 @@ Key idea: `sync()` must be *idempotent* and *non-destructive*:
 
 README spec (Harnesses tab — "Sync Center"):
 - detect()           → Is this harness installed? Its config path(s)? Parseable?
-- preview()          → unified diff ("Check for Updates") — MUST match what sync() writes
+- preview()          → unified diff ("Check for Updates") of sync() writes, with secrets masked
 - sync()             → atomic write; returns SyncResult(backup_path=…)
 - test_call()        → "Test After Sync" — send one tiny prompt through the
                        freshly-written config; ✓/✗ with latency + first tokens
@@ -23,7 +23,9 @@ Each harness declares:
 
 Registry: harnesses are opt-in per machine; the set + last-sync metadata is
 persisted to ~/.argopinion/harnesses.toml (config.HARNESS_REGISTRY) so
-"Sync All" and "Undo Last Sync" know what they manage.
+"Sync All" and "Undo Last Sync" know what they manage. JSON(C) diffs mask
+assignment-style secret values before diffing, including escaped keys and reformatting;
+legacy diff redaction is also applied.
 """
 
 from __future__ import annotations
@@ -38,16 +40,58 @@ from typing import TYPE_CHECKING, Any, Protocol
 from ..utils.fs import atomic_write, load_jsonc, unified_diff
 
 _INLINE_LIST_RE = re.compile(r'("(?:[^"\\]|\\.)*")\s*:\s*(\[[^\[\]{}\n]*\])')
+_JSONC_TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\r\n]*|/\*[\s\S]*?\*/|[^\s{}\[\],:/"]+|[^\s]')
+_SECRET_KEY_RE = re.compile(r"AUTH_TOKEN|API[_-]?KEY|SECRET|PASSWORD|AUTHORIZATION", re.IGNORECASE)
 
 # Assignment-style secret lines (JSON `"KEY": "…"`, TOML `KEY = "…"`, `KEY=…`) whose
 # key looks like an auth token / API key / secret / password. Used to scrub diffs so
 # removed (or context) lines never print live credentials.
 _SECRET_ASSIGN_RE = re.compile(
-    r"(?P<key>\"?[A-Za-z0-9_.\-]*(?:AUTH_TOKEN|API[_-]?KEY|SECRET|PASSWORD)[A-Za-z0-9_.\-]*\"?)"
+    rf"(?P<key>\"?[A-Za-z0-9_.\-]*(?:{_SECRET_KEY_RE.pattern})[A-Za-z0-9_.\-]*\"?)"
     r"(?P<sep>\s*[:=]\s*)"
     r"(?P<value>\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|[^,\n}\]#]+)",
     re.IGNORECASE,
 )
+
+
+def _mask_jsonc_secrets(text: str) -> str:
+    """Mask secret values without altering surrounding JSONC."""
+    tokens = [m for m in _JSONC_TOKEN_RE.finditer(text) if not m.group().startswith(("//", "/*"))]
+    replacements: list[tuple[int, int]] = []
+    i = 0
+    while i + 2 < len(tokens):
+        if tokens[i].group().startswith('"') and tokens[i + 1].group() == ":":
+            try:
+                key = json.loads(tokens[i].group())
+            except ValueError:
+                key = None
+            if isinstance(key, str) and _SECRET_KEY_RE.search(key):
+                start = i + 2
+                end = start
+                if tokens[start].group() in ("{", "["):
+                    depth = 1
+                    while depth and end + 1 < len(tokens):
+                        end += 1
+                        value = tokens[end].group()
+                        if value in ("{", "["):
+                            depth += 1
+                        elif value in ("}", "]"):
+                            depth -= 1
+                replacements.append((tokens[start].start(), tokens[end].end()))
+                i = end + 1
+                continue
+        i += 1
+    for start, end in reversed(replacements):
+        text = text[:start] + '"***"' + text[end:]
+    return text
+
+
+def safe_json_diff(old: str, new: str, path: Path) -> str:
+    """Diff JSON(C) after masking secret values, then apply legacy redaction."""
+    if old == new:
+        return ""
+    diff = unified_diff(_mask_jsonc_secrets(old), _mask_jsonc_secrets(new), path)
+    return redact_diff(diff) or "Configuration changed (sensitive values and formatting omitted).\n"
 
 
 def is_syncable_model(m: ModelInfo) -> bool:
@@ -58,7 +102,8 @@ def is_syncable_model(m: ModelInfo) -> bool:
 def redact_diff(text: str) -> str:
     """Mask values of assignment-style secret lines in a unified diff.
 
-    Any line carrying something like ``…AUTH_TOKEN… = "…"`` (JSON/TOML/env style)
+    Any line carrying something like ``…AUTH_TOKEN… = "…"`` or an authorization
+    assignment (JSON/TOML/env style)
     keeps its key but has the value replaced by ``***``. Diff headers (``+++``/``---``)
     are left alone. Every adapter that renders diffs through this helper gets redaction.
     """
@@ -257,7 +302,7 @@ class JsonHarnessBase:
         return HarnessStatus(self.name, installed, path.exists(), self.config_paths, error)
 
     def preview(self, sel: Selection | None, catalog: Catalog) -> str:
-        return redact_diff(unified_diff(self._raw(), self._new_text(sel, catalog), self.config_path))
+        return safe_json_diff(self._raw(), self._new_text(sel, catalog), self.config_path)
 
     def sync(self, sel: Selection | None, catalog: Catalog, dry_run: bool = False) -> SyncResult:
         path = self.config_path
@@ -265,7 +310,7 @@ class JsonHarnessBase:
         new = self._new_text(sel, catalog)
         if new == old:
             return SyncResult(self.name, updated=False)
-        diff = redact_diff(unified_diff(old, new, path))
+        diff = safe_json_diff(old, new, path)
         if dry_run:
             return SyncResult(self.name, updated=False, diff=diff)
         backup = atomic_write(path, new, backup=True)

@@ -259,6 +259,59 @@ def test_preview_redacts_api_key_values(pi_home):
     assert "***" in diff
 
 
+def test_swap_redacts_authorization_in_both_files(pi_home):
+    models = {"providers": {"external": {"headers": {"authorization": "Bearer models-private"}}}}
+    settings = {"headers": {"Authorization": "Bearer settings-private"}}
+    _write_models(pi_home, models)
+    (pi_home / "settings.json").write_text(json.dumps(settings))
+    h = PiHarness()
+    sel = Selection("alcf", "meta-llama/Llama-3.3-70B-Instruct", "sophia")
+    preview = h.preview(sel, _catalog())
+    dry_run = h.sync(sel, _catalog(), dry_run=True)
+    result = h.sync(sel, _catalog())
+    for diff in (preview, dry_run.diff, result.diff):
+        assert diff == preview and "defaultModel" in diff and "alcf-inference-sophia" in diff
+        assert "models-private" not in diff and "settings-private" not in diff
+    assert json.loads((pi_home / "models.json").read_text())["providers"]["external"] == models["providers"]["external"]
+    assert json.loads((pi_home / "settings.json").read_text())["headers"] == settings["headers"]
+
+
+def test_swap_redacts_escaped_secrets_in_both_files(pi_home):
+    models_raw = r'''{"providers": {"external": {"api\u004bey":
+        "models-private-\nmodels-second", "auth_\u0074oken": "models-token"}}}'''
+    settings_raw = r'''{"pass\u0077ord":
+        "settings-private-\nsettings-second", "client_\u0073ecret": "settings-secret"}'''
+    (pi_home / "models.json").write_text(models_raw)
+    (pi_home / "settings.json").write_text(settings_raw)
+    h = PiHarness()
+    sel = Selection("alcf", "meta-llama/Llama-3.3-70B-Instruct", "sophia")
+    preview = h.preview(sel, _catalog())
+    dry_run = h.sync(sel, _catalog(), dry_run=True)
+    assert (pi_home / "models.json").read_text() == models_raw
+    assert (pi_home / "settings.json").read_text() == settings_raw
+    result = h.sync(sel, _catalog())
+    for diff in (preview, dry_run.diff, result.diff):
+        assert diff == preview and "defaultModel" in diff and "alcf-inference-sophia" in diff
+        for secret in ("models-private", "models-second", "models-token", "settings-private", "settings-second",
+                       "settings-secret"):
+            assert secret not in diff
+    assert json.loads((pi_home / "models.json").read_text())["providers"]["external"] == json.loads(models_raw)["providers"]["external"]
+    settings = json.loads((pi_home / "settings.json").read_text())
+    assert all(settings[key] == value for key, value in json.loads(settings_raw).items())
+
+
+@pytest.mark.parametrize("key", [r"api\u004bey", r"pass\u0077ord", r"client_\u0073ecret", r"auth_\u0074oken"])
+def test_sensitive_only_escaped_json_diff_is_not_silent(key):
+    from argopinion.harnesses.base import safe_json_diff
+
+    old = f'{{"{key}":\n "old-private-\\nold-second"}}'
+    new = f'{{"{key}":\n "new-private-\\nnew-second"}}'
+    diff = safe_json_diff(old, new, Path("models.json"))
+    assert "changed" in diff
+    assert all(secret not in diff for secret in ("old-private", "old-second", "new-private", "new-second"))
+    assert not safe_json_diff(old, old, Path("models.json"))
+
+
 def test_invalid_models_json_detect_reports_error(pi_home):
     (pi_home / "models.json").write_text("{not json")
     st = PiHarness().detect()
@@ -269,6 +322,16 @@ def test_invalid_models_json_read_raises(pi_home):
     (pi_home / "models.json").write_text("{not json")
     with pytest.raises(ValueError):
         PiHarness()._read()
+
+
+def test_sensitive_only_json_diff_is_not_silent():
+    from argopinion.harnesses.base import safe_json_diff
+
+    old = '{"headers": {"Authorization": "Bearer old-private"}}\n'
+    new = '{"headers": {"Authorization": "Bearer new-private"}}\n'
+    diff = safe_json_diff(old, new, Path("models.json"))
+    assert "changed" in diff and "old-private" not in diff and "new-private" not in diff
+    assert not safe_json_diff(old, old, Path("models.json"))
 
 
 def test_base_redact_api_key_camelcase():

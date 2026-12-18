@@ -111,14 +111,20 @@ def _content_hash(path: Path) -> str:
         return f"<error:{exc}>"
 
 
-def _hash_paths(paths: Any) -> dict[str, str]:
-    return {str(p): _content_hash(Path(p)) for p in paths or []}
+def _watch_hash(path: Path, *, opencode: bool) -> str:
+    if opencode and path.is_symlink():
+        return f"<symlink:{os.readlink(path)}>:{_content_hash(path)}"
+    return _content_hash(path)
+
+
+def _hash_paths(paths: Any, *, opencode: bool = False) -> dict[str, str]:
+    return {str(p): _watch_hash(Path(p), opencode=opencode) for p in paths or []}
 
 
 def _stale_reason(item: HarnessPlan) -> str | None:
     """Return an error message if any config file changed since the plan was built."""
     for raw, expected in (item.source_hashes or {}).items():
-        current = _content_hash(Path(raw))
+        current = _watch_hash(Path(raw), opencode=item.name == "opencode")
         if current != expected:
             return f"{raw} changed on disk since preview; refusing to apply (re-run preview/plan and try again)"
     return None
@@ -149,8 +155,11 @@ def build_plan(
         except Exception as exc:  # noqa: BLE001
             item.error = _err(exc)
             continue
-        item.source_hashes = _hash_paths(getattr(item.adapter, "config_paths", []) or [])
         try:
+            paths = getattr(item.adapter, "plan_watch_paths", None)
+            if paths is None:
+                paths = getattr(item.adapter, "config_paths", [])
+            item.source_hashes = _hash_paths(paths, opencode=name == "opencode")
             if sel is None:
                 primary = getattr(item.adapter, "config_path", None)
                 primaries = [primary] if primary is not None else list(item.adapter.config_paths)
@@ -298,6 +307,12 @@ def _restore_one(
     try:
         if path is None:
             return (name, None, "no config path recorded; nothing restored", False)
+        if name == "opencode" and path.name in ("opencode.json", "opencode.jsonc"):
+            alternate = path.with_suffix(".jsonc" if path.suffix == ".json" else ".json")
+            if alternate.exists() or alternate.is_symlink():
+                return (name, None, f"{alternate} exists; refusing ambiguous OpenCode undo", False)
+            if path.is_symlink() and not path.exists():
+                return (name, None, f"{path} is a dangling symlink; refusing undo", False)
         current_target = Path(os.path.realpath(path))
         target = Path(recorded_target) if recorded_target else Path(os.path.abspath(path))
         if current_target != target:

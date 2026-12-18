@@ -440,6 +440,113 @@ def test_fresh_opencode_plan_rejects_file_created_after_preview(isolated_home):
     assert path.read_text() == '{}'
 
 
+@pytest.mark.parametrize("selection", [None, SEL])
+def test_opencode_plan_surfaces_mixed_v1_error_without_writes(isolated_home, catalog, selection):
+    path = isolated_home / ".config" / "opencode" / "opencode.json"
+    path.parent.mkdir(parents=True)
+    original = json.dumps({"provider": {"alcf-inference-sophia": {"settings": {}, "models": {}}}})
+    path.write_text(original)
+    plan = propagate.build_plan(["opencode"], sel=selection, catalog=catalog)
+    assert "alcf-inference-sophia" in plan.items[0].error
+    assert "npm/options" in plan.items[0].error
+    assert not plan.has_changes
+    assert propagate.apply(plan) == []
+    assert path.read_text() == original
+
+
+def test_jsonc_plan_apply_undo_restores_original(isolated_home, catalog):
+    path = isolated_home / ".config" / "opencode" / "opencode.jsonc"
+    path.parent.mkdir(parents=True)
+    original = b'{\n  // keep this comment\n  "provider": {},\n}\n'
+    path.write_bytes(original)
+    plan = propagate.build_plan(["opencode"], sel=SEL, catalog=catalog)
+    assert not plan.items[0].error and str(path) in plan.items[0].diff
+    assert propagate.apply(plan)[0].updated
+    assert not path.with_suffix(".json").exists()
+    assert propagate.undo_last_sync()[0][1] == path
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("initial", [None, ".json", ".jsonc"])
+@pytest.mark.parametrize("new_kind", ["file", "dangling"])
+def test_opencode_plan_detects_alternate_appearing(isolated_home, catalog, initial, new_kind):
+    directory = isolated_home / ".config" / "opencode"
+    directory.mkdir(parents=True)
+    if initial:
+        (directory / f"opencode{initial}").write_text("{}")
+    plan = propagate.build_plan(["opencode"], sel=SEL, catalog=catalog)
+    assert not plan.items[0].error
+    alternate = directory / ("opencode.json" if initial == ".jsonc" else "opencode.jsonc")
+    if new_kind == "file":
+        alternate.write_text("{}")
+    else:
+        alternate.symlink_to(directory / "missing")
+    result = propagate.apply(plan)[0]
+    assert not result.updated and "changed on disk" in result.error
+    assert alternate.is_symlink() if new_kind == "dangling" else alternate.read_text() == "{}"
+
+
+def test_opencode_ambiguous_plan_and_undo_refused(isolated_home, catalog):
+    directory = isolated_home / ".config" / "opencode"
+    directory.mkdir(parents=True)
+    path = directory / "opencode.jsonc"
+    path.write_text("{}")
+    plan = propagate.build_plan(["opencode"], sel=SEL, catalog=catalog)
+    assert propagate.apply(plan)[0].updated
+    json_path = directory / "opencode.json"
+    json_path.symlink_to(directory / "missing")
+    assert "Both" in propagate.build_plan(["opencode"], sel=SEL, catalog=catalog).items[0].error
+    assert "ambiguous" in propagate.undo_last_sync()[0][2]
+    assert path.exists() and json_path.is_symlink()
+    json_path.unlink()
+    assert propagate.undo_last_sync()[0][1] == path
+    assert path.read_text() == "{}"
+
+
+def test_opencode_jsonc_symlink_sync_and_undo(isolated_home, catalog):
+    directory = isolated_home / ".config" / "opencode"
+    directory.mkdir(parents=True)
+    target = isolated_home / "actual.jsonc"
+    target.write_text('{ // original\n "provider": {},\n}')
+    original = target.read_bytes()
+    path = directory / "opencode.jsonc"
+    path.symlink_to(target)
+    plan = propagate.build_plan(["opencode"], sel=SEL, catalog=catalog)
+    assert propagate.apply(plan)[0].updated
+    assert path.is_symlink()
+    assert propagate.undo_last_sync()[0][1] == path
+    assert path.is_symlink() and target.read_bytes() == original
+
+
+def test_opencode_plan_rejects_symlink_retarget_same_bytes(isolated_home, catalog):
+    directory = isolated_home / ".config" / "opencode"
+    directory.mkdir(parents=True)
+    first, second = isolated_home / "first", isolated_home / "second"
+    first.write_text("{}")
+    second.write_text("{}")
+    path = directory / "opencode.jsonc"
+    path.symlink_to(first)
+    plan = propagate.build_plan(["opencode"], sel=SEL, catalog=catalog)
+    path.unlink()
+    path.symlink_to(second)
+    assert "changed on disk" in propagate.apply(plan)[0].error
+    assert first.read_text() == second.read_text() == "{}"
+
+
+def test_opencode_undo_refuses_dangling_recorded_symlink(isolated_home, catalog):
+    directory = isolated_home / ".config" / "opencode"
+    directory.mkdir(parents=True)
+    target = isolated_home / "actual.jsonc"
+    target.write_text("{}")
+    path = directory / "opencode.jsonc"
+    path.symlink_to(target)
+    plan = propagate.build_plan(["opencode"], sel=SEL, catalog=catalog)
+    assert propagate.apply(plan)[0].updated
+    target.unlink()
+    assert "dangling" in propagate.undo_last_sync()[0][2]
+    assert path.is_symlink() and not target.exists()
+
+
 def test_sync_that_writes_omits_not_connected_noise_but_keeps_actionable_notes(monkeypatch):
     monkeypatch.setattr("argopinion.harnesses.opencode._argo_username", lambda: None)
     cat = Catalog(providers={

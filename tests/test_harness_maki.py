@@ -360,6 +360,7 @@ def test_maki_diff_redacts_inline_keys(cfg):
          ["start-private", "line-one-private", "line-two-private", "line-three-private", "line-four-private",
           "end-private"]),
         ('secret = ["array-private", "other-private"]', ["array-private", "other-private"]),
+        ('headers = { Authorization = "Bearer maki-private" }', ["maki-private"]),
         ('credentials = { nested = { "api_key" = "inline-private" } }', ["inline-private"]),
         ('auth = { "api_key" = "nested-private", label = "visible-label" }', ["nested-private"]),
         ('"api_key".nested = "dotted-private"', ["dotted-private"]),

@@ -120,6 +120,19 @@ def test_preview_equals_written_diff(settings_file, catalog):
     assert res.diff == preview
 
 
+def test_preview_redacts_existing_authorization(settings_file, catalog):
+    data = dict(USER_SETTINGS, headers={"Authorization": "Bearer claude-private"})
+    settings_file.write_text(json.dumps(data))
+    h = ClaudeCodeHarness()
+    preview = h.preview(SOPHIA, catalog)
+    dry_run = h.sync(SOPHIA, catalog, dry_run=True)
+    result = h.sync(SOPHIA, catalog)
+    for diff in (preview, dry_run.diff, result.diff):
+        assert diff == preview and "gpt-oss-120b" in diff
+        assert "claude-private" not in diff
+    assert json.loads(settings_file.read_text())["headers"] == data["headers"]
+
+
 def test_current_parses_argo(settings_file):
     assert ClaudeCodeHarness().current() == Selection(backend="argo", model="sonnet[1m]", cluster=None)
 

@@ -1,12 +1,14 @@
-"""opencode adapter — ~/.config/opencode/opencode.json.
+"""opencode adapter — global ~/.config/opencode/opencode.json or opencode.jsonc.
 
-The file is JSONC (the real one may contain comments / trailing commas); it is read
-with ``load_jsonc`` and rewritten as plain JSON only when something actually changes.
+Use the existing file, or opencode.json if neither exists; refuse both files or a
+selected dangling symlink. JSONC is rewritten as plain JSON only when changed.
 
 Provider blocks are keyed by ``Endpoint.opencode_id`` (``argo``, ``alcf-inference-<cluster>``,
 ``asksage-openai``, ``asksage-anthropic``). Any other provider (openrouter, telnyx, …)
-is never touched. The top-level provider map is ``providers`` in some real files and
-``provider`` in the upstream docs: whichever exists is used (default ``provider``).
+is never touched. ``provider`` uses V1 npm/options and model modalities; ``providers``
+uses V2 package/settings and model capabilities. New configs use V1. Both maps together
+are rejected. Existing blocks are not migrated; sync and swap refuse affected V1 blocks
+with V2 package/settings fields. New model entries carry known vision and tool flags.
 
 - ``render(None)`` (sync): add recommended, tool-capable catalog models missing from
   managed provider blocks, creating a block when its backend has syncable models in the
@@ -20,7 +22,7 @@ is never touched. The top-level provider map is ``providers`` in some real files
   top-level ``model = "<provider-id>/<model>"``. Secrets are never inlined (``{env:VAR}``);
   Argo's "token" is the ANL username, as in the user's existing config.
 - ``test_call()`` probes only the managed global config, supported explicit credentials,
-  configured model entries, and exact known endpoints; a global opencode.jsonc blocks probing.
+  configured model entries, and exact known endpoints in the selected JSON or JSONC file.
   OpenCode's process environment, stored credentials and project overrides may differ.
 """
 
@@ -29,6 +31,7 @@ from __future__ import annotations
 import copy
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -38,6 +41,7 @@ from .base import (
     NOTE_NO_MODELS,
     NOTE_NO_SYNCABLE,
     NOTE_NO_USERNAME,
+    HarnessStatus,
     IncompatibleSelection,
     JsonHarnessBase,
     Selection,
@@ -77,12 +81,36 @@ def _belongs(m: ModelInfo, ep: Endpoint) -> bool:
     return True
 
 
-def _model_entry(m: ModelInfo | None, model_id: str) -> dict:
+def _model_entry(m: ModelInfo | None, model_id: str, key: str) -> dict:
     vision = bool(m and m.supports_vision)
-    return {
+    entry = {
         "name": (m.display_name if m else None) or model_id,
-        "capabilities": {"input": ["text", "image"] if vision else ["text"], "output": ["text"]},
+        "modalities" if key == "provider" else "capabilities": {
+            "input": ["text", "image"] if vision else ["text"], "output": ["text"]
+        },
     }
+    if m is not None:
+        if key == "provider":
+            entry["tool_call"] = m.supports_tools
+            if vision:
+                entry["attachment"] = True
+        else:
+            entry["capabilities"]["tools"] = m.supports_tools
+    return entry
+
+
+def _v2_package(ep: Endpoint) -> str:
+    if ep.backend == "asksage":
+        suffix = "anthropic" if ep.protocol == "anthropic" else "openai/responses"
+    else:
+        suffix = "openai-compatible"
+    return f"@opencode/ai/providers/{suffix}"
+
+
+def _mixed_v1_warning(pid: str) -> str:
+    return (f"opencode ({pid}): V1 provider contains V2 package/settings fields; "
+            "manually convert to V1 npm/options (including headers and model modalities) "
+            "or move it to a V2 providers map. No automatic migration is performed.")
 
 
 def _provider_label(ep: Endpoint) -> str:
@@ -107,6 +135,19 @@ def _argo_username() -> str | None:
     return resolve_token("argo")
 
 
+def global_config_path(directory: Path) -> Path:
+    """Select a single global config without treating dangling links as absent."""
+    json_path = directory / "opencode.json"
+    jsonc_path = directory / "opencode.jsonc"
+    present = [p for p in (json_path, jsonc_path) if p.exists() or p.is_symlink()]
+    if len(present) == 2:
+        raise ValueError(f"Both {json_path} and {jsonc_path} exist; remove the ambiguity before proceeding")
+    path = present[0] if present else json_path
+    if path.is_symlink() and not path.exists():
+        raise ValueError(f"Cannot use dangling symlink {path}")
+    return path
+
+
 class OpenCodeHarness(JsonHarnessBase):
     name = "opencode"
     binary = "opencode"
@@ -120,7 +161,20 @@ class OpenCodeHarness(JsonHarnessBase):
 
     @property
     def config_path(self) -> Path:
-        return Path.home() / ".config" / "opencode" / "opencode.json"
+        return global_config_path(Path.home() / ".config" / "opencode")
+
+    @property
+    def plan_watch_paths(self) -> list[Path]:
+        directory = Path.home() / ".config" / "opencode"
+        return [directory / "opencode.json", directory / "opencode.jsonc"]
+
+    def detect(self) -> HarnessStatus:
+        try:
+            return super().detect()
+        except ValueError as exc:
+            paths = self.plan_watch_paths
+            installed = paths[0].parent.is_dir() or bool(shutil.which(self.binary))
+            return HarnessStatus(self.name, installed, True, paths, str(exc))
 
     def _read(self) -> dict:
         path = self.config_path
@@ -140,28 +194,38 @@ class OpenCodeHarness(JsonHarnessBase):
     # -- helpers ----------------------------------------------------------
     @staticmethod
     def _providers_key(data: dict) -> str:
+        if "provider" in data and "providers" in data:
+            raise ValueError("Both provider and providers maps are present; resolve the ambiguity before proceeding")
         if "providers" in data:
             return "providers"
         return "provider"
 
     @staticmethod
-    def _new_provider_block(ep: Endpoint) -> dict:
-        block: dict[str, Any] = {"package": ep.opencode_package, "name": _provider_label(ep)}
+    def _new_provider_block(ep: Endpoint, key: str) -> dict:
+        v1 = key == "provider"
+        block: dict[str, Any] = {
+            "npm" if v1 else "package": ep.opencode_package if v1 else _v2_package(ep),
+            "name": _provider_label(ep),
+        }
         if ep.backend == "argo":
             username = _argo_username()
             if not username:
                 raise IncompatibleSelection(
                     "Argo username unknown; run `argopinion connect argo` first."
                 )
-            block["settings"] = {"baseURL": ep.opencode_base}
-            block["headers"] = {"Authorization": f"Bearer {username}"}
+            headers = {"Authorization": f"Bearer {username}"}
+            if v1:
+                block["options"] = {"baseURL": ep.opencode_base, "headers": headers}
+            else:
+                block["settings"] = {"baseURL": ep.opencode_base}
+                block["headers"] = headers
         else:
             if ep.backend == "alcf" and ep.env_var:
                 block["env"] = [ep.env_var]
             settings: dict[str, Any] = {"baseURL": ep.opencode_base}
             if ep.env_var:
                 settings["apiKey"] = f"{{env:{ep.env_var}}}"
-            block["settings"] = settings
+            block["options" if v1 else "settings"] = settings
         block["models"] = {}
         return block
 
@@ -203,12 +267,16 @@ class OpenCodeHarness(JsonHarnessBase):
                     self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_MODELS))
                     continue
                 block = providers.get(ep.opencode_id)
-                if not isinstance(block, dict):
+                if ep.opencode_id in providers and not isinstance(block, dict):
+                    raise ValueError(f"Invalid managed provider block {ep.opencode_id!r}; fix it before syncing")
+                if key == "provider" and isinstance(block, dict) and ({"package", "settings"} & block.keys()):
+                    raise ValueError(_mixed_v1_warning(ep.opencode_id))
+                if block is None:
                     if not any(is_syncable_model(m) for m in matching):
                         self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_SYNCABLE))
                         continue
                     try:
-                        block = self._new_provider_block(ep)
+                        block = self._new_provider_block(ep, key)
                     except IncompatibleSelection:
                         self.last_notes.append((ep.opencode_id, ep.cluster, NOTE_NO_USERNAME))
                         continue  # e.g. Argo username unknown: nothing sensible to write
@@ -216,11 +284,13 @@ class OpenCodeHarness(JsonHarnessBase):
                 cat = {m.id: m for m in matching}
                 syncable = {m.id for m in matching if is_syncable_model(m)}
                 existing = block.get("models")
-                if not isinstance(existing, dict):
+                if existing is None and "models" not in block:
                     existing = {}
+                elif not isinstance(existing, dict):
+                    raise ValueError(f"Invalid models in managed provider {ep.opencode_id!r}; fix it before syncing")
                 for mid, m in cat.items():
                     if mid in syncable and mid not in existing:
-                        existing[mid] = _model_entry(m, mid)
+                        existing[mid] = _model_entry(m, mid, key)
                         if initial_config:
                             candidates.append((m.priority is None, m.priority or 0, ep.opencode_id, mid))
                 for mid in list(existing):
@@ -257,13 +327,19 @@ class OpenCodeHarness(JsonHarnessBase):
         except ValueError as e:
             raise IncompatibleSelection(str(e)) from e
         block = providers.get(ep.opencode_id)
-        if not isinstance(block, dict):
-            block = self._new_provider_block(ep)
+        if ep.opencode_id in providers and not isinstance(block, dict):
+            raise ValueError(f"Invalid managed provider block {ep.opencode_id!r}; fix it before swapping")
+        if key == "provider" and isinstance(block, dict) and ({"package", "settings"} & block.keys()):
+            raise ValueError(_mixed_v1_warning(ep.opencode_id))
+        if block is None:
+            block = self._new_provider_block(ep, key)
             providers[ep.opencode_id] = block
-        if not isinstance(block.get("models"), dict):
+        if "models" not in block:
             block["models"] = {}
+        elif not isinstance(block["models"], dict):
+            raise ValueError(f"Invalid models in managed provider {ep.opencode_id!r}; fix it before swapping")
         if sel.model not in block["models"]:
-            block["models"][sel.model] = _model_entry(info, sel.model)
+            block["models"][sel.model] = _model_entry(info, sel.model, key)
         data[key] = providers
         data["model"] = f"{ep.opencode_id}/{sel.model}"
         return data
@@ -273,13 +349,19 @@ class OpenCodeHarness(JsonHarnessBase):
             data = self._read()
         except Exception:  # noqa: BLE001
             return []
-        providers = data.get(self._providers_key(data), {})
+        try:
+            key = self._providers_key(data)
+        except ValueError as exc:
+            return [str(exc)]
+        providers = data.get(key, {})
         if not isinstance(providers, dict):
             return []
         models = catalog.all_models()
         warnings: list[str] = []
         for ep in ENDPOINTS.values():
             block = providers.get(ep.opencode_id)
+            if key == "provider" and isinstance(block, dict) and ({"package", "settings"} & block.keys()):
+                warnings.append(_mixed_v1_warning(ep.opencode_id))
             existing = block.get("models") if isinstance(block, dict) else None
             if not isinstance(existing, dict):
                 continue
@@ -302,9 +384,10 @@ class OpenCodeHarness(JsonHarnessBase):
         def fail(detail: str) -> TestResult:
             return TestResult(self.name, False, detail=detail)
 
-        jsonc_path = self.config_path.with_suffix(".jsonc")
-        if jsonc_path.exists() or jsonc_path.is_symlink():
-            return fail("Global opencode.jsonc exists; its overrides are not accounted for, so cannot probe.")
+        try:
+            _ = self.config_path
+        except ValueError as exc:
+            return fail(str(exc))
         try:
             data = self._read()
         except (OSError, UnicodeError, ValueError):
@@ -318,13 +401,21 @@ class OpenCodeHarness(JsonHarnessBase):
             return fail("Global OpenCode default is not a supported managed model.")
         if "provider" in data and "providers" in data:
             return fail("Both provider maps are present; cannot determine OpenCode configuration.")
-        providers = data.get(self._providers_key(data))
+        key = self._providers_key(data)
+        providers = data.get(key)
         if not isinstance(providers, dict) or not isinstance(providers.get(pid), dict):
             return fail("Managed provider is missing or invalid in global OpenCode config.")
         block = providers[pid]
-        if set(block) - {"package", "npm", "name", "env", "models", "settings", "options", "headers"}:
+        if key == "provider" and ({"package", "settings"} & block.keys()):
+            return fail(_mixed_v1_warning(pid))
+        allowed = {"npm", "name", "env", "models", "options"} if key == "provider" else {
+            "package", "name", "env", "models", "settings", "headers"
+        }
+        if set(block) - allowed:
             return fail("Unsupported managed provider configuration; cannot faithfully probe it.")
-        if any(key in block and block[key] != ep.opencode_package for key in ("package", "npm")):
+        package_key = "npm" if key == "provider" else "package"
+        packages = {ep.opencode_package} if key == "provider" else {ep.opencode_package, _v2_package(ep)}
+        if package_key in block and (not isinstance(block[package_key], str) or block[package_key] not in packages):
             return fail("Unsupported managed provider package; cannot faithfully probe it.")
         models = block.get("models", {})
         if not isinstance(models, dict):
@@ -332,18 +423,20 @@ class OpenCodeHarness(JsonHarnessBase):
         if mid not in models:
             return fail("Default model entry is missing from the managed provider configuration.")
         entry = models[mid]
-        if not isinstance(entry, dict) or set(entry) - {"name", "capabilities", "limit"}:
+        model_fields = {"name", "limit", "modalities", "attachment", "tool_call"} if key == "provider" else {
+            "name", "limit", "capabilities"
+        }
+        if not isinstance(entry, dict) or set(entry) - model_fields:
             return fail("Unsupported model-specific request configuration; cannot faithfully probe it.")
-        settings = block.get("settings", {})
-        options = block.get("options", {})
-        if not isinstance(settings, dict) or not isinstance(options, dict) or (settings and options):
-            return fail("Invalid or ambiguous provider settings/options; cannot faithfully probe them.")
-        config = settings or options
-        if set(config) - {"baseURL", "apiKey"}:
+        config = block.get("options" if key == "provider" else "settings", {})
+        if not isinstance(config, dict):
+            return fail("Invalid provider settings/options; cannot faithfully probe them.")
+        allowed_config = {"baseURL", "apiKey", "headers"} if key == "provider" else {"baseURL", "apiKey"}
+        if set(config) - allowed_config:
             return fail("Unsupported provider settings/options, including custom headers or authentication.")
         if config.get("baseURL") != ep.opencode_base:
             return fail("Missing or unsupported custom endpoint in global OpenCode provider config.")
-        headers = block.get("headers", {})
+        headers = config.get("headers", {}) if key == "provider" else block.get("headers", {})
         if not isinstance(headers, dict):
             return fail("Invalid provider headers in global OpenCode config.")
         if headers:

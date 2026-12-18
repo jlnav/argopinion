@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..providers.endpoints import ENDPOINTS, Endpoint, endpoint_by_opencode_id, endpoint_for
-from ..utils.fs import atomic_write, loads_jsonc, unified_diff
+from ..utils.fs import atomic_write, loads_jsonc
 from .base import (
     NOTE_NO_MODELS,
     NOTE_NO_SYNCABLE,
@@ -49,7 +49,7 @@ from .base import (
     SyncResult,
     TestResult,
     is_syncable_model,
-    redact_diff,
+    safe_json_diff,
 )
 
 if TYPE_CHECKING:
@@ -371,9 +371,7 @@ class PiHarness(JsonHarnessBase):
         diff = super().preview(sel, catalog)
         if sel is None:
             return diff
-        settings_diff = redact_diff(
-            unified_diff(self._raw_settings(), self._new_settings_text(sel, catalog), _settings_path())
-        )
+        settings_diff = safe_json_diff(self._raw_settings(), self._new_settings_text(sel, catalog), _settings_path())
         return diff + settings_diff
 
     def sync(self, sel: Selection | None, catalog: Catalog, dry_run: bool = False) -> SyncResult:
@@ -384,7 +382,7 @@ class PiHarness(JsonHarnessBase):
             (_settings_path(), self._raw_settings(), self._new_settings_text(sel, catalog)),
         ]
         changed = [(path, old, new) for path, old, new in files if old != new]
-        diff = "".join(redact_diff(unified_diff(old, new, path)) for path, old, new in changed)
+        diff = "".join(safe_json_diff(old, new, path) for path, old, new in changed)
         if not changed:
             return SyncResult(self.name, updated=False)
         if dry_run:
